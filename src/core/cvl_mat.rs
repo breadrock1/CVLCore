@@ -2,7 +2,7 @@ use opencv::core::{Mat, Scalar, Vector};
 use opencv::core::{MatTrait, MatTraitConst, MatTraitConstManual};
 use std::ops::Deref;
 
-use crate::native::Statistic;
+use crate::core::Statistic;
 
 #[derive(Default, Clone)]
 pub struct CvlMat {

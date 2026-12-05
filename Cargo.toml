@@ -29,16 +29,8 @@ name = "rtsp_example"
 name = "compute_statistic"
 
 [[test]]
-name = "test_lib"
-path = "tests/test_lib.rs"
-
-[[test]]
 name = "test_api"
 path = "tests/test_api.rs"
-
-[[test]]
-name = "test_deque"
-path = "tests/test_deque.rs"
 
 [[bench]]
 name = "lib_benchmark"

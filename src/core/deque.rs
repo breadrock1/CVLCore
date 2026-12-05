@@ -66,3 +66,56 @@ impl<T> From<Vec<T>> for CvlMatDeque<T> {
         deque
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::CvlMatDeque;
+    use crate::core::CvlMat;
+
+    #[test]
+    fn test_cvlmat_deque_i32() {
+        let mut cvl_deque: CvlMatDeque<i32> = CvlMatDeque::default();
+        for int_value in 1..10 {
+            cvl_deque.push(int_value);
+        }
+
+        assert_eq!(5, *cvl_deque.get(0).unwrap());
+        assert_eq!(6, *cvl_deque.get(1).unwrap());
+        assert_eq!(7, *cvl_deque.get(2).unwrap());
+        assert_eq!(8, *cvl_deque.get(3).unwrap());
+        assert_eq!(9, *cvl_deque.get(4).unwrap());
+        assert_eq!(cvl_deque.max_size(), 5);
+        assert_eq!(cvl_deque.length(), 5);
+    }
+
+    #[test]
+    fn test_cvlmat_deque_mat() {
+        let deque: CvlMatDeque<CvlMat> = CvlMatDeque::from(vec![CvlMat::default(); 15]);
+        assert_eq!(deque.length(), 15);
+    }
+
+    #[test]
+    fn test_take_first_last() {
+        let mut deque: CvlMatDeque<i32> = CvlMatDeque::new(3);
+        deque.push(1);
+        deque.push(2);
+        deque.push(3);
+
+        assert_eq!(deque.take_first(), Some(1));
+        assert_eq!(deque.take_last(), Some(3));
+        assert_eq!(deque.length(), 1);
+    }
+
+    #[test]
+    fn test_from_vec() {
+        let deque: CvlMatDeque<i32> = CvlMatDeque::from(vec![1, 2, 3]);
+        assert_eq!(deque.length(), 3);
+        assert_eq!(deque.get(0), Some(&1));
+    }
+
+    #[test]
+    fn test_default_capacity() {
+        let deque: CvlMatDeque<i32> = CvlMatDeque::default();
+        assert_eq!(deque.max_size(), 5);
+    }
+}

@@ -3,7 +3,7 @@ use opencv::hub_prelude::VideoCaptureTrait;
 use opencv::videoio::{VideoCapture, CAP_ANY};
 use std::str::FromStr;
 
-use crate::native::CvlMat;
+use crate::core::CvlMat;
 use crate::errors::{StreamError, StreamResult};
 
 pub enum StreamSource {

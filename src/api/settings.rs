@@ -1,4 +1,4 @@
-use crate::native::ColorBounds;
+use crate::core::ColorBounds;
 
 pub struct ProcessingSettings {
     pub frames_count: usize,

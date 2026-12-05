@@ -1,8 +1,8 @@
 mod common;
-mod opencv_native;
+mod core_ops;
 
 use criterion::criterion_main;
 
 criterion_main! {
-    opencv_native::grayscale,
+    core_ops::grayscale,
 }

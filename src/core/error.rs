@@ -26,6 +26,8 @@ pub enum ProcessingError {
     GenAbs,
     #[error("The dequeue is empty")]
     DequeEmpty,
+    #[error("Not enough frames in the window to compute the difference image.")]
+    NotEnoughFrames,
     #[error("Caught error while processing diff() for passed Mats.")]
     ComputeAbsDiff(opencv::Error),
 }

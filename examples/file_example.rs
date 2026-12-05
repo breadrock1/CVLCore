@@ -1,11 +1,11 @@
+use cvlcore::ui::{MainWindow, WindowSignals};
 use cvlcore::ChainStage;
 use cvlcore::StreamResult;
 use cvlcore::{CaptureStream, StreamSource};
-use cvlcore::ui::{MainWindow, WindowSignals};
 
 fn main() -> StreamResult<()> {
     let file_path_arg = std::env::args()
-        .last()
+        .next_back()
         .expect("Video file path has not been passed!");
 
     let window_name = "CVLDetector Demo";
@@ -24,7 +24,7 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) {
     let mut chain_stage = ChainStage::default();
 
     while let Ok(frame) = vcap.read_frame() {
-        let mut processing_result = chain_stage
+        let processing_result = chain_stage
             .with_frame(frame)
             .process()
             .grayscale()
@@ -33,7 +33,7 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) {
             .vibration()
             .statistic();
 
-        let cvl_mat = match  processing_result.get_result() {
+        let cvl_mat = match processing_result.get_result() {
             Ok(mat) => mat,
             Err(err) => {
                 println!("processing error: {:#?}", err);

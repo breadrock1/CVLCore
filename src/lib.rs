@@ -1,17 +1,17 @@
 #![cfg(not(doctest))]
 
 mod api;
-pub use api::ChainStage;
 pub use api::ProcessingSettings;
+pub use api::{
+    Canny, Capture, ChainStage, ComputeStatistic, Grayscale, Processed, ReduceABS, Stage, Vibration,
+};
 
 pub mod core;
+pub use core::{ColorBounds, CvlMat, Dispersion, ProcessingError, ProcessingResult, Statistic};
 
 pub mod errors;
 pub use errors::StreamError;
 pub use errors::StreamResult;
-
-pub mod native;
-pub use native::CvlMat;
 
 pub mod stream;
 pub use stream::CaptureStream;

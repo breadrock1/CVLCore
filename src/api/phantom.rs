@@ -1,229 +1,276 @@
 use std::marker::PhantomData;
 
 use crate::api::ProcessingSettings;
-use crate::native::*;
+use crate::core::*;
 
-pub struct ChainStage<Stage> {
-    src_frame: CvlMat,
-    dst_frame: CvlMat,
-
+#[derive(Default)]
+struct ProcessingState {
+    current: CvlMat,
+    buffer: CvlMat,
     frames: Vec<CvlMat>,
     statistics: Vec<Statistic>,
     dispersion: Option<Dispersion>,
-
     settings: ProcessingSettings,
-    result: Option<ProcessingError>,
-
-    _stage: PhantomData<Stage>
+    error: Option<ProcessingError>,
 }
 
-impl <Stage> ChainStage<Stage> {
-    pub fn get_result(&mut self) -> Result<&CvlMat, &ProcessingError> {
-        if let Some(ref err) = self.result {
-            return Err(err);
-        }
-
-        Ok(&self.dst_frame)
+impl ProcessingState {
+    fn window(&self) -> usize {
+        self.settings.frames_count.max(1)
     }
 
-    pub fn set_frames(&mut self, frames: Vec<CvlMat>) {
-        self.frames = frames;
+    fn reset_history(&mut self) {
+        self.frames.clear();
+        self.statistics.clear();
+        self.dispersion = None;
     }
 
-    pub fn statistics(&self) -> &Vec<Statistic> {
-        self.statistics.as_ref()
+    fn reset_all(&mut self) {
+        self.current = CvlMat::default();
+        self.buffer = CvlMat::default();
+        self.reset_history();
+        self.error = None;
     }
 
-    pub fn dispersion(&self) -> Option<&Dispersion> {
-        self.dispersion.as_ref()
-    }
-
-    fn move_stage_entries<NextStage>(&mut self) -> ChainStage<NextStage> {
-        ChainStage {
-            src_frame: std::mem::take(&mut self.dst_frame),
-            dst_frame: std::mem::take(&mut self.src_frame),
-            frames: std::mem::take(&mut self.frames),
-            statistics: std::mem::take(&mut self.statistics),
-            dispersion: std::mem::take(&mut self.dispersion),
-            settings: std::mem::take(&mut self.settings),
-            result: std::mem::take(&mut self.result),
-            _stage: PhantomData
+    fn result(&self) -> Result<&CvlMat, &ProcessingError> {
+        match self.error.as_ref() {
+            Some(err) => Err(err),
+            None => Ok(&self.current),
         }
     }
 
-    fn move_stage_entries_with_error<NextStage>(&mut self, err: ProcessingError) -> ChainStage<NextStage> {
-        ChainStage {
-            src_frame: std::mem::take(&mut self.dst_frame),
-            dst_frame: std::mem::take(&mut self.src_frame),
-            frames: std::mem::take(&mut self.frames),
-            statistics: std::mem::take(&mut self.statistics),
-            dispersion: std::mem::take(&mut self.dispersion),
-            settings: std::mem::take(&mut self.settings),
-            result: Some(err),
-            _stage: PhantomData
+    fn apply<F>(&mut self, operation: F)
+    where
+        F: FnOnce(&CvlMat, &mut CvlMat) -> ProcessingResult,
+    {
+        if self.error.is_some() {
+            return;
+        }
+
+        if let Err(err) = operation(&self.current, &mut self.buffer) {
+            self.error = Some(err);
+            return;
+        }
+
+        std::mem::swap(&mut self.current, &mut self.buffer);
+    }
+
+    fn reduce(&mut self, recursive_only: bool) {
+        if self.error.is_some() {
+            return;
+        }
+
+        if self.frames.len() < self.window() {
+            self.error = Some(ProcessingError::NotEnoughFrames);
+            return;
+        }
+
+        let use_recursive = recursive_only || !self.settings.is_reduced_abs;
+        let result = if use_recursive {
+            gen_abs_frame(&self.frames)
+        } else {
+            gen_abs_frame_reduce(&self.frames)
+        };
+
+        match result {
+            Ok(frame) => self.current = frame,
+            Err(err) => {
+                self.error = Some(err);
+                self.reset_history();
+            }
         }
     }
+
+    fn statistic(&mut self) {
+        if self.error.is_some() {
+            return;
+        }
+
+        let Some(statistic) = self.current.statistic().cloned() else {
+            self.error = Some(ProcessingError::ComputeStatistic);
+            return;
+        };
+
+        let window = self.window();
+        self.statistics.push(statistic);
+        if self.statistics.len() > window {
+            self.statistics.remove(0);
+        }
+
+        if self.statistics.len() >= window {
+            let stats = self.statistics.iter().collect::<Vec<&Statistic>>();
+            self.dispersion = Some(compute_statistic(stats, self.settings.normalization));
+        }
+    }
+}
+
+/// Owner of the processing state. Create it once and reuse it for every frame.
+pub struct ChainStage<S> {
+    state: ProcessingState,
+    _stage: PhantomData<S>,
+}
+
+/// Borrowing view of [`ChainStage`] for one stage of the pipeline.
+pub struct Stage<'a, S> {
+    state: &'a mut ProcessingState,
+    _stage: PhantomData<S>,
 }
 
 pub struct Capture;
+pub struct Grayscale;
+pub struct Canny;
+pub struct ReduceABS;
+pub struct Vibration;
+pub struct ComputeStatistic;
+pub struct Processed;
 
 impl Default for ChainStage<Capture> {
     fn default() -> Self {
         ChainStage {
-            src_frame: CvlMat::default(),
-            dst_frame: CvlMat::default(),
-            frames: Vec::default(),
-            statistics: Vec::default(),
-            dispersion: None,
-            settings: ProcessingSettings::default(),
-            result: None,
+            state: ProcessingState::default(),
             _stage: PhantomData,
         }
     }
 }
 
 impl ChainStage<Capture> {
-    pub fn with_settings(&mut self, settings: ProcessingSettings) -> &mut ChainStage<Capture> {
-        self.settings = settings;
+    pub fn new(settings: ProcessingSettings) -> Self {
+        let mut stage = ChainStage::default();
+        stage.state.settings = settings;
+        stage
+    }
+
+    pub fn with_settings(&mut self, settings: ProcessingSettings) -> &mut Self {
+        self.state.settings = settings;
+        self.state.reset_all();
         self
     }
 
-    pub fn with_frame(&mut self, frame: CvlMat) -> &mut ChainStage<Capture> {
-        self.src_frame = frame;
+    pub fn reset(&mut self) {
+        self.state.reset_all();
+    }
+
+    pub fn with_frame(&mut self, frame: CvlMat) -> &mut Self {
+        self.state.current = frame;
+        self.state.buffer = CvlMat::default();
+        self.state.error = None;
+        self.state.dispersion = None;
         self
     }
 
-    pub fn process(&mut self) -> ChainStage<Grayscale> {
-        self.move_stage_entries::<Grayscale>()
+    pub fn process(&mut self) -> Stage<'_, Grayscale> {
+        Stage {
+            state: &mut self.state,
+            _stage: PhantomData,
+        }
+    }
+
+    pub fn get_result(&self) -> Result<&CvlMat, &ProcessingError> {
+        self.state.result()
+    }
+
+    pub fn statistics(&self) -> &[Statistic] {
+        &self.state.statistics
+    }
+
+    pub fn dispersion(&self) -> Option<&Dispersion> {
+        self.state.dispersion.as_ref()
     }
 }
 
-pub struct Grayscale;
-
-impl ChainStage<Grayscale> {
-    pub fn grayscale(&mut self) -> ChainStage<Canny> {
-        let result = gen_grayscale_frame(&self.src_frame, &mut self.dst_frame);
-        if let Err(err) = result {
-            self.result = Some(err)
+impl<'a, S> Stage<'a, S> {
+    fn next<N>(self) -> Stage<'a, N> {
+        Stage {
+            state: self.state,
+            _stage: PhantomData,
         }
+    }
 
-        self.move_stage_entries::<Canny>()
+    pub fn get_result(&self) -> Result<&CvlMat, &ProcessingError> {
+        self.state.result()
+    }
+
+    pub fn statistics(&self) -> &[Statistic] {
+        &self.state.statistics
+    }
+
+    pub fn dispersion(&self) -> Option<&Dispersion> {
+        self.state.dispersion.as_ref()
     }
 }
 
-pub struct Canny;
+impl<'a> Stage<'a, Grayscale> {
+    pub fn grayscale(self) -> Stage<'a, Canny> {
+        self.state.apply(gen_grayscale_frame);
+        self.next()
+    }
+}
 
-impl ChainStage<Canny> {
-    pub fn canny(&mut self) -> ChainStage<ReduceABS> {
-        if self.result.is_some() {
-            return self.move_stage_entries::<ReduceABS>();
-        }
-
-        let result = gen_canny_frame_by_sigma(
-            &self.src_frame,
-            &mut self.dst_frame,
-            self.settings.canny_ksize,
-            self.settings.canny_sigma,
-            self.settings.canny_is_l2,
+impl<'a> Stage<'a, Canny> {
+    pub fn canny(self) -> Stage<'a, ReduceABS> {
+        let (ksize, sigma, is_l2) = (
+            self.state.settings.canny_ksize,
+            self.state.settings.canny_sigma,
+            self.state.settings.canny_is_l2,
         );
 
-        if let Err(err) = result {
-            return self.move_stage_entries_with_error(err);
+        self.state
+            .apply(|src, dst| gen_canny_frame_by_sigma(src, dst, ksize, sigma, is_l2));
+
+        if self.state.error.is_none() {
+            let dimensions_changed = self.state.frames.last().is_some_and(|last| {
+                last.rows() != self.state.current.rows()
+                    || last.columns() != self.state.current.columns()
+                    || last.channels() != self.state.current.channels()
+                    || last.typ() != self.state.current.typ()
+            });
+            if dimensions_changed {
+                self.state.reset_history();
+            }
+
+            let frame = self.state.current.clone();
+            self.state.frames.push(frame);
+
+            let window = self.state.window();
+            if self.state.frames.len() > window {
+                self.state.frames.remove(0);
+            }
         }
 
-        // TODO: Remove cloning frame
-        self.frames.push(self.dst_frame.clone());
-
-        self.move_stage_entries::<ReduceABS>()
+        self.next()
     }
 }
 
-pub struct ReduceABS;
-
-impl ChainStage<ReduceABS> {
-    pub fn reduce_abs(mut self) -> ChainStage<Vibration> {
-        if self.result.is_some() {
-            return self.move_stage_entries::<Vibration>();
-        }
-
-        match gen_abs_frame_reduce(&self.frames) {
-            Ok(frame) => {
-                let mut stage = self.move_stage_entries::<Vibration>();
-                stage.dst_frame = frame;
-                stage
-            },
-            Err(err) => {
-                self.move_stage_entries_with_error::<Vibration>(err)
-            }
-        }
+impl<'a> Stage<'a, ReduceABS> {
+    pub fn reduce_abs(self) -> Stage<'a, Vibration> {
+        self.state.reduce(false);
+        self.next()
     }
 
-    pub fn reduce_abs_recursively(mut self) -> ChainStage<Vibration> {
-        if self.result.is_some() {
-            return self.move_stage_entries::<Vibration>();
-        }
-
-        self.frames.remove(0);
-
-        match gen_abs_frame(&self.frames) {
-            Ok(frame) => {
-                let mut stage = self.move_stage_entries::<Vibration>();
-                stage.dst_frame = frame;
-                stage
-            },
-            Err(err) => {
-                self.move_stage_entries_with_error::<Vibration>(err)
-            }
-        }
+    pub fn reduce_abs_recursively(self) -> Stage<'a, Vibration> {
+        self.state.reduce(true);
+        self.next()
     }
 }
 
-pub struct Vibration;
-
-impl ChainStage<Vibration> {
-    pub fn vibration(mut self) -> ChainStage<ComputeStatistic> {
-        if self.result.is_some() {
-            return self.move_stage_entries::<ComputeStatistic>();
-        }
-
-        let result = compute_vibration(
-            &self.src_frame,
-            &mut self.dst_frame,
-            self.settings.neighbours,
-            self.settings.window_size,
-            &self.settings.color_bounds,
+impl<'a> Stage<'a, Vibration> {
+    pub fn vibration(self) -> Stage<'a, ComputeStatistic> {
+        let (neighbours, window_size, color_bounds) = (
+            self.state.settings.neighbours,
+            self.state.settings.window_size,
+            self.state.settings.color_bounds,
         );
 
-        if let Err(err) = result {
-            return self.move_stage_entries_with_error::<ComputeStatistic>(err);
-        }
+        self.state
+            .apply(|src, dst| compute_vibration(src, dst, neighbours, window_size, &color_bounds));
 
-        self.move_stage_entries::<ComputeStatistic>()
+        self.next()
     }
 }
 
-pub struct ComputeStatistic;
-
-impl ChainStage<ComputeStatistic> {
-    pub fn statistic(mut self) -> ChainStage<Vibration> {
-        if self.result.is_some() {
-            return self.move_stage_entries::<Vibration>();
-        }
-
-        let Some(last_stats) = self.dst_frame.statistic() else {
-            let err = ProcessingError::ComputeStatistic;
-            return self.move_stage_entries_with_error::<Vibration>(err);
-        };
-
-        // TODO: remove cloning
-        self.statistics.push(last_stats.clone());
-
-        let old_stats = self.statistics.iter().collect::<Vec<&Statistic>>();
-        if old_stats.len() >= self.settings.frames_count {
-            let dispersion = compute_statistic(old_stats, self.settings.normalization);
-            self.dispersion = Some(dispersion);
-        }
-
-        self.move_stage_entries::<Vibration>()
+impl<'a> Stage<'a, ComputeStatistic> {
+    pub fn statistic(self) -> Stage<'a, Processed> {
+        self.state.statistic();
+        self.next()
     }
 }

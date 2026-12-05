@@ -23,4 +23,4 @@ jobs:
         run: cargo build --verbose --jobs $(nproc)
         
       - name: Run tests
-        run: cargo tests --lib --bins --tests --jobs $(nproc)
+        run: cargo test --lib --bins --tests --jobs $(nproc)
