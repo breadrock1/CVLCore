@@ -4,4 +4,4 @@ pub use phantom::{
 };
 
 mod settings;
-pub use settings::ProcessingSettings;
+pub use settings::{ProcessingSettings, Roi};

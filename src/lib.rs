@@ -1,10 +1,10 @@
 #![cfg(not(doctest))]
 
 mod api;
-pub use api::ProcessingSettings;
 pub use api::{
     Canny, Capture, ChainStage, ComputeStatistic, Grayscale, Processed, ReduceABS, Stage, Vibration,
 };
+pub use api::{ProcessingSettings, Roi};
 
 pub mod core;
 pub use core::{ColorBounds, CvlMat, Dispersion, ProcessingError, ProcessingResult, Statistic};

@@ -16,13 +16,15 @@ pub use statistic::{Dispersion, Statistic};
 mod error;
 pub use error::{ProcessingError, ProcessingResult};
 
-use ndarray::{Array, Array1};
+mod pool;
+pub(crate) use pool::MatPool;
+
 use opencv::boxed_ref::BoxedRef;
 use opencv::core::{absdiff, cart_to_polar, count_non_zero, find_non_zero, AlgorithmHint};
-use opencv::core::{Mat, MatExprTraitConst, MatTrait, MatTraitConst, MatTraitConstManual};
-use opencv::core::{Point, Rect, Scalar, Vector};
+use opencv::core::{Mat, MatTrait, MatTraitConst, MatTraitConstManual, ToInputArray};
+use opencv::core::{Point, Rect, Scalar, Size, Vector};
 use opencv::core::{BORDER_DEFAULT, CV_32F, CV_64FC4, CV_8UC3};
-use opencv::imgproc::{canny, cvt_color, sobel, threshold};
+use opencv::imgproc::{canny, cvt_color, resize, sobel, threshold};
 use opencv::imgproc::{COLOR_BGR2GRAY, THRESH_BINARY};
 
 const CHANNELS_COUNT: usize = 4;
@@ -48,8 +50,15 @@ pub const ANY_2_DIM_IMAGE: i32 = 0;
 /// transform passed image to grayscale image.
 #[inline(always)]
 pub fn gen_grayscale_frame(frame: &CvlMat, dst: &mut CvlMat) -> ProcessingResult {
+    gen_grayscale_frame_mat(frame.frame(), dst)
+}
+
+pub(crate) fn gen_grayscale_frame_mat(
+    frame: &impl ToInputArray,
+    dst: &mut CvlMat,
+) -> ProcessingResult {
     let result = cvt_color(
-        frame.frame(),
+        frame,
         dst.frame_mut(),
         COLOR_BGR2GRAY,
         1,
@@ -57,6 +66,24 @@ pub fn gen_grayscale_frame(frame: &CvlMat, dst: &mut CvlMat) -> ProcessingResult
     );
 
     result.map_err(ProcessingError::GenGrayScale)
+}
+
+pub fn gen_resized_frame(
+    src: &CvlMat,
+    dst: &mut CvlMat,
+    rows: i32,
+    cols: i32,
+    interpolation: i32,
+) -> ProcessingResult {
+    resize(
+        src.frame(),
+        dst.frame_mut(),
+        Size::new(cols, rows),
+        0.0,
+        0.0,
+        interpolation,
+    )
+    .map_err(ProcessingError::GenResize)
 }
 
 /// This method returns threshold image from passed bgr-image by passed black/white bounds
@@ -179,19 +206,13 @@ pub fn gen_canny_frame_by_sigma(
 /// ## Results:
 /// Returns `Option<f64>` of executing [`Array::mean`] method from ndarray library.
 pub fn calculate_mat_median(frame: &CvlMat) -> Option<f64> {
-    let mat_frame = frame.frame();
-    let rows = mat_frame.rows() as usize;
-    let cols = mat_frame.cols() as usize;
-
-    let Ok(data) = frame.frame().data_typed::<u8>() else {
+    let data = frame.frame().data_typed::<u8>().ok()?;
+    if data.is_empty() {
         return None;
-    };
+    }
 
-    let buffer = data.iter().map(|d| *d as f64).collect();
-
-    Array::from_shape_vec((rows, cols), buffer)
-        .unwrap_or_default()
-        .mean()
+    let sum: u64 = data.iter().map(|value| *value as u64).sum();
+    Some(sum as f64 / data.len() as f64)
 }
 
 /// This method returns distribution image from passed grayscale image by passed parameters.
@@ -337,9 +358,7 @@ pub fn gen_abs_frame(frame_images: &[CvlMat]) -> Result<CvlMat, ProcessingError>
 
     if frame_images.len() == 1 {
         let frame = frame_images.first().ok_or(ProcessingError::GenAbs)?;
-        // let own_frame = frame.as_ref().to_owned();
-        let own_frame = frame.to_owned();
-        return Ok(own_frame);
+        return frame.try_clone().map_err(ProcessingError::CloneMat);
     }
 
     let base_image = frame_images.last().unwrap();
@@ -386,12 +405,58 @@ pub fn gen_abs_frame_reduce(frame_images: &[CvlMat]) -> Result<CvlMat, Processin
     let Some(first) = iter.next() else {
         return Err(ProcessingError::GenAbs);
     };
+    let Some(second) = iter.next() else {
+        return first.try_clone().map_err(ProcessingError::CloneMat);
+    };
 
-    let mut accumulator = first.clone();
+    let mut accumulator = CvlMat::default();
+    gen_diff_frame(first.frame(), second.frame(), &mut accumulator)?;
+
     for next in iter {
         let mut dst = CvlMat::default();
         gen_diff_frame(accumulator.frame(), next.frame(), &mut dst)?;
         accumulator = dst;
+    }
+
+    Ok(accumulator)
+}
+
+pub(crate) fn gen_abs_frame_reduce_with_pool(
+    frame_images: &[CvlMat],
+    pool: &mut MatPool,
+) -> Result<CvlMat, ProcessingError> {
+    let mut iter = frame_images.iter();
+    let Some(first) = iter.next() else {
+        return Err(ProcessingError::GenAbs);
+    };
+    let Some(second) = iter.next() else {
+        let mut output = pool.acquire(first.rows(), first.columns(), first.typ());
+        first
+            .frame()
+            .copy_to(output.frame_mut())
+            .map_err(ProcessingError::CloneMat)?;
+        return Ok(output);
+    };
+
+    let mut accumulator = pool.acquire(first.rows(), first.columns(), first.typ());
+    if let Err(err) = gen_diff_frame(first.frame(), second.frame(), &mut accumulator) {
+        pool.recycle(accumulator);
+        return Err(err);
+    }
+
+    for next in iter {
+        let mut scratch = pool.acquire(first.rows(), first.columns(), first.typ());
+        match gen_diff_frame(accumulator.frame(), next.frame(), &mut scratch) {
+            Ok(()) => {
+                pool.recycle(accumulator);
+                accumulator = scratch;
+            }
+            Err(err) => {
+                pool.recycle(scratch);
+                pool.recycle(accumulator);
+                return Err(err);
+            }
+        }
     }
 
     Ok(accumulator)
@@ -425,78 +490,86 @@ pub fn compute_vibration(
     window_size: i32,
     color_bounds: &ColorBounds,
 ) -> ProcessingResult {
+    let mut points = Vector::<Point>::new();
+    compute_vibration_with_points(
+        image,
+        dst,
+        neighbours,
+        window_size,
+        color_bounds,
+        &mut points,
+    )
+}
+
+pub(crate) fn compute_vibration_with_points(
+    image: &CvlMat,
+    dst: &mut CvlMat,
+    neighbours: i32,
+    window_size: i32,
+    color_bounds: &ColorBounds,
+    points: &mut Vector<Point>,
+) -> ProcessingResult {
     let frame_mat = image.frame();
     let mut computed_statistic = Statistic::default();
-    let mut result_frame = create_zeros_mat(frame_mat.rows(), frame_mat.cols(), CV_64FC4)?;
 
-    let mut non_zero_pixels = Vector::<Point>::new();
-    find_non_zero(frame_mat, &mut non_zero_pixels).map_err(ProcessingError::ComputeVibration)?;
+    points.clear();
+    find_non_zero(frame_mat, points).map_err(ProcessingError::ComputeVibration)?;
 
-    for non_zero_point in non_zero_pixels {
-        let (row, col) = (non_zero_point.y, non_zero_point.x);
-        if row == 0 || col == 0 {
-            continue;
-        }
-
-        let Ok(roi_matrix) = create_roi_mat(frame_mat, row, col, window_size) else {
-            continue;
-        };
-
-        let non_zero_count = match count_non_zero(&roi_matrix) {
-            Ok(count) if count < neighbours => continue,
-            Ok(count) => count,
-            Err(_) => continue,
-        };
-
-        let colored_scalar = match non_zero_count {
-            val if val >= color_bounds.get(4) => {
-                computed_statistic.ch4 += 1;
-                Scalar::from(RED_COLOR)
-            }
-            val if val >= color_bounds.get(3) => {
-                computed_statistic.ch3 += 1;
-                Scalar::from(YELLOW_COLOR)
-            }
-            val if val >= color_bounds.get(2) => {
-                computed_statistic.ch2 += 1;
-                Scalar::from(CYAN_COLOR)
-            }
-            val if val >= color_bounds.get(1) => {
-                computed_statistic.ch1 += 1;
-                Scalar::from(GREEN_COLOR)
-            }
-            _ => Scalar::from(BLACK_COLOR),
-        };
-
+    {
+        let result_frame = dst.frame_mut();
         result_frame
-            .at_2d_mut::<Scalar>(row, col)
-            .unwrap()
-            .copy_from_slice(colored_scalar.as_slice());
+            .fit(frame_mat.rows(), frame_mat.cols(), CV_64FC4)
+            .map_err(ProcessingError::ComputeVibration)?;
+        result_frame
+            .set_zero()
+            .map_err(ProcessingError::ComputeVibration)?;
+
+        for non_zero_point in points.iter() {
+            let (row, col) = (non_zero_point.y, non_zero_point.x);
+            if row == 0 || col == 0 {
+                continue;
+            }
+
+            let Ok(roi_matrix) = create_roi_mat(frame_mat, row, col, window_size) else {
+                continue;
+            };
+
+            let non_zero_count = match count_non_zero(&roi_matrix) {
+                Ok(count) if count < neighbours => continue,
+                Ok(count) => count,
+                Err(_) => continue,
+            };
+
+            let colored_scalar = match non_zero_count {
+                val if val >= color_bounds.get(4) => {
+                    computed_statistic.ch4 += 1;
+                    Scalar::from(RED_COLOR)
+                }
+                val if val >= color_bounds.get(3) => {
+                    computed_statistic.ch3 += 1;
+                    Scalar::from(YELLOW_COLOR)
+                }
+                val if val >= color_bounds.get(2) => {
+                    computed_statistic.ch2 += 1;
+                    Scalar::from(CYAN_COLOR)
+                }
+                val if val >= color_bounds.get(1) => {
+                    computed_statistic.ch1 += 1;
+                    Scalar::from(GREEN_COLOR)
+                }
+                _ => Scalar::from(BLACK_COLOR),
+            };
+
+            result_frame
+                .at_2d_mut::<Scalar>(row, col)
+                .map_err(ProcessingError::ComputeVibration)?
+                .copy_from_slice(colored_scalar.as_slice());
+        }
     }
 
-    dst.set_frame(result_frame);
     dst.set_statistic(computed_statistic);
 
     Ok(())
-}
-
-/// This method returns new Mat object with zeros by passed rows, columns and type parameters.
-/// There is wrapper for [Mat::zeros] method.
-///
-/// ## Parameters:
-/// * rows: (i32) a rows of Mat.
-/// * cols: (i32) a columns of Mat.
-/// * cv_type: (i32) a Mat type (like CV_64FC4).
-///
-/// ## Returns:
-/// Returns `Option<Mat>` of executing [`Mat::zeros`] method from opencv library.
-#[inline(always)]
-fn create_zeros_mat(rows: i32, cols: i32, cv_type: i32) -> Result<Mat, ProcessingError> {
-    let zeros_frame = Mat::zeros(rows, cols, cv_type).map_err(ProcessingError::ComputeVibration)?;
-
-    zeros_frame
-        .to_mat()
-        .map_err(ProcessingError::ComputeVibration)
 }
 
 /// There is wrapper for [Mat::roi] method which returns a sub-Mat object from source Mat and Rect.
@@ -523,42 +596,39 @@ fn create_roi_mat(
     Mat::roi(frame, rect).map_err(ProcessingError::ComputeVibration)
 }
 
-pub fn compute_statistic(history_stats: Vec<&Statistic>, normalization: f32) -> Dispersion {
-    let stats_arrays: Vec<Array1<u16>> = history_stats
-        .into_iter()
-        .map(|st| {
-            Array1::from_shape_vec(CHANNELS_COUNT, vec![st.ch1, st.ch2, st.ch3, st.ch4]).unwrap()
-        })
-        .collect();
-
-    if stats_arrays.is_empty() {
+pub fn compute_statistic(history_stats: &[Statistic], normalization: f32) -> Dispersion {
+    if history_stats.is_empty() {
         return Dispersion::default();
     }
 
     let mut channel_means = [0f64; CHANNELS_COUNT];
-    for array in &stats_arrays {
-        for (index, value) in array.iter().enumerate() {
-            channel_means[index] += *value as f64;
-        }
+    for statistic in history_stats {
+        channel_means[0] += statistic.ch1 as f64;
+        channel_means[1] += statistic.ch2 as f64;
+        channel_means[2] += statistic.ch3 as f64;
+        channel_means[3] += statistic.ch4 as f64;
     }
+
+    let count = history_stats.len() as f64;
     for mean in channel_means.iter_mut() {
-        *mean /= stats_arrays.len() as f64;
+        *mean /= count;
     }
 
     let mut squared_deviations = [0f32; CHANNELS_COUNT];
-    for array in &stats_arrays {
-        for (index, value) in array.iter().enumerate() {
-            let deviation = *value as f64 - channel_means[index];
+    for statistic in history_stats {
+        let values = [statistic.ch1, statistic.ch2, statistic.ch3, statistic.ch4];
+        for (index, value) in values.into_iter().enumerate() {
+            let deviation = value as f64 - channel_means[index];
             squared_deviations[index] += (deviation * deviation) as f32;
         }
     }
 
-    Dispersion::from(
-        squared_deviations
-            .into_iter()
-            .map(f32::sqrt)
-            .map(|val| val / normalization)
-            .collect::<Vec<f32>>(),
+    let normalized = |value: f32| f32::sqrt(value) / normalization;
+    Dispersion::new(
+        normalized(squared_deviations[0]),
+        normalized(squared_deviations[1]),
+        normalized(squared_deviations[2]),
+        normalized(squared_deviations[3]),
     )
 }
 

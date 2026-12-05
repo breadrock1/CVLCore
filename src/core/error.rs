@@ -30,4 +30,18 @@ pub enum ProcessingError {
     NotEnoughFrames,
     #[error("Caught error while processing diff() for passed Mats.")]
     ComputeAbsDiff(opencv::Error),
+    #[error("Caught error while cloning Mat: {0}")]
+    CloneMat(opencv::Error),
+    #[error("Invalid dispersion: expected exactly 4 channel values.")]
+    InvalidDispersion,
+    #[error("ROI is outside the frame or has a zero size.")]
+    InvalidRoi,
+    #[error("Caught error while processing ROI: {0}")]
+    RoiOperation(opencv::Error),
+    #[error("Invalid downscale factor: expected a value in (0, 1].")]
+    InvalidDownscale,
+    #[error("Caught error while resizing Mat: {0}")]
+    GenResize(opencv::Error),
+    #[error("No frame has been processed yet.")]
+    NoFrame,
 }

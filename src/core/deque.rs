@@ -39,6 +39,10 @@ impl<T> CvlMatDeque<T> {
     pub fn push(&mut self, value: T) {
         let curr_len = self.length();
         let curr_max = self.max_size();
+        if curr_max == 0 {
+            return;
+        }
+
         match curr_len >= curr_max {
             false => self.inner.push_back(value),
             true => {
@@ -90,7 +94,8 @@ mod tests {
 
     #[test]
     fn test_cvlmat_deque_mat() {
-        let deque: CvlMatDeque<CvlMat> = CvlMatDeque::from(vec![CvlMat::default(); 15]);
+        let deque: CvlMatDeque<CvlMat> =
+            CvlMatDeque::from((0..15).map(|_| CvlMat::default()).collect::<Vec<_>>());
         assert_eq!(deque.length(), 15);
     }
 
@@ -117,5 +122,12 @@ mod tests {
     fn test_default_capacity() {
         let deque: CvlMatDeque<i32> = CvlMatDeque::default();
         assert_eq!(deque.max_size(), 5);
+    }
+
+    #[test]
+    fn test_push_zero_capacity_is_noop() {
+        let mut deque: CvlMatDeque<i32> = CvlMatDeque::new(0);
+        deque.push(1);
+        assert_eq!(deque.length(), 0);
     }
 }

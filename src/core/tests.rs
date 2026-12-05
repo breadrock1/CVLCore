@@ -232,8 +232,8 @@ fn test_chain_statistic() {
     let stat_4 = Statistic::new(200, 190, 160, 78);
     let stat_5 = Statistic::new(123, 100, 98, 65);
 
-    let stat_list = vec![&stat_1, &stat_2, &stat_3, &stat_4, &stat_5];
-    let dispersion = compute_statistic(stat_list, 10.0);
+    let stat_list = [stat_1, stat_2, stat_3, stat_4, stat_5];
+    let dispersion = compute_statistic(&stat_list, 10.0);
     assert!((dispersion.ch1 - 63.66013).abs() < 1e-3);
     assert!((dispersion.ch2 - 38.416664).abs() < 1e-3);
     assert!((dispersion.ch3 - 29.318117).abs() < 1e-3);
@@ -371,7 +371,7 @@ fn test_vibration_fixture_is_non_zero() {
 
 #[test]
 fn test_compute_statistic_empty_is_zero() {
-    let dispersion = compute_statistic(vec![], 10.0);
+    let dispersion = compute_statistic(&[], 10.0);
     assert_eq!(
         (
             dispersion.ch1,
@@ -386,7 +386,7 @@ fn test_compute_statistic_empty_is_zero() {
 #[test]
 fn test_compute_statistic_single_is_zero() {
     let stat = Statistic::new(5, 6, 7, 8);
-    let dispersion = compute_statistic(vec![&stat], 10.0);
+    let dispersion = compute_statistic(&[stat], 10.0);
     assert_eq!(
         (
             dispersion.ch1,
@@ -402,7 +402,85 @@ fn test_compute_statistic_single_is_zero() {
 fn test_compute_statistic_normalization_scales() {
     let s1 = Statistic::new(100, 200, 300, 400);
     let s2 = Statistic::new(110, 230, 280, 460);
-    let half = compute_statistic(vec![&s1, &s2], 20.0);
-    let full = compute_statistic(vec![&s1, &s2], 10.0);
+    let stats = [s1, s2];
+    let half = compute_statistic(&stats, 20.0);
+    let full = compute_statistic(&stats, 10.0);
     assert!((full.ch1 - 2.0 * half.ch1).abs() < 1e-4);
+}
+
+#[test]
+fn test_cvlmat_to_f64_vec_empty_is_error() {
+    assert!(CvlMat::default().to_f64_vec().is_err());
+}
+
+#[test]
+fn test_cvlmat_try_clone() {
+    let mut source = gray_mat(2, 2, 5.0);
+    source.set_statistic(Statistic::new(1, 2, 3, 4));
+    let cloned = source.try_clone().unwrap();
+    assert_eq!((cloned.rows(), cloned.columns()), (2, 2));
+    assert_eq!(cloned.statistic().unwrap().ch3, 3);
+}
+
+#[test]
+fn test_cvlmat_try_new_with_data_copies() {
+    let mat = {
+        let bytes = vec![1u8, 2, 3, 4];
+        CvlMat::try_new_with_data(2, 2, opencv::core::CV_8UC1, &bytes).unwrap()
+    };
+    assert_eq!(mat.to_f64_vec().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+}
+
+#[test]
+fn test_cvlmat_try_new_with_data_wrong_len_is_error() {
+    let bytes = vec![1u8, 2, 3];
+    assert!(CvlMat::try_new_with_data(2, 2, opencv::core::CV_8UC1, &bytes).is_err());
+}
+
+#[test]
+fn test_dispersion_try_from() {
+    let dispersion = Dispersion::try_from(vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+    assert_eq!((dispersion.ch1, dispersion.ch4), (1.0, 4.0));
+    assert!(matches!(
+        Dispersion::try_from(vec![1.0, 2.0, 3.0]),
+        Err(ProcessingError::InvalidDispersion)
+    ));
+}
+
+#[test]
+fn test_resize_frame() {
+    let src = gray_mat(4, 4, 100.0);
+    let mut dst = CvlMat::default();
+    gen_resized_frame(&src, &mut dst, 2, 2, opencv::imgproc::INTER_AREA).unwrap();
+    assert_eq!((dst.rows(), dst.columns()), (2, 2));
+    assert_eq!(calculate_mat_median(&dst), Some(100.0));
+}
+
+#[test]
+fn test_vibration_clears_reused_buffer() {
+    let active = CvlMat::new(
+        opencv::core::Mat::new_rows_cols_with_default(
+            5,
+            5,
+            opencv::core::CV_8UC1,
+            opencv::core::Scalar::all(255.0),
+        )
+        .unwrap(),
+    );
+    let mut dst = CvlMat::default();
+    compute_vibration(&active, &mut dst, 1, 1, &ColorBounds::new(1, 1, 1, 1)).unwrap();
+    assert!(dst.statistic().unwrap().ch4 > 0);
+
+    compute_vibration(
+        &gray_mat(5, 5, 0.0),
+        &mut dst,
+        1,
+        1,
+        &ColorBounds::default(),
+    )
+    .unwrap();
+    let sums = opencv::core::sum_elems(dst.frame()).unwrap();
+    assert!(sums.0.iter().all(|value| *value == 0.0));
+    let stat = dst.statistic().unwrap();
+    assert_eq!((stat.ch1, stat.ch2, stat.ch3, stat.ch4), (0, 0, 0, 0));
 }
