@@ -1,15 +1,14 @@
-extern crate cvlcore;
-use cvlcore::api::capture::*;
-use cvlcore::api::chain::*;
-use cvlcore::errors::*;
-use cvlcore::ui::window::*;
+use cvlcore::ChainStage;
+use cvlcore::StreamResult;
+use cvlcore::{CaptureStream, StreamSource};
+use cvlcore::ui::{MainWindow, WindowSignals};
 
-fn main() -> CaptureResult {
+fn main() -> StreamResult<()> {
     let window_name = "CVLDetector Demo";
     let window = MainWindow::new(window_name);
     window.create_window();
 
-    let mut vcap = CvlCapture::default();
+    let mut vcap = CaptureStream::default();
     vcap.open_stream("0", StreamSource::WebCamera)?;
     processing_stream(&mut vcap, &window);
 
@@ -17,25 +16,28 @@ fn main() -> CaptureResult {
     Ok(())
 }
 
-fn processing_stream(vcap: &mut CvlCapture, window: &MainWindow) {
-    let mut own_chain = ChainProcessing::default();
+fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) {
+    let mut chain_stage = ChainStage::default();
+    
     while let Ok(frame) = vcap.read_frame() {
-        let precessing_result = own_chain
-            .run_chain(frame)
+        let mut processing_result = chain_stage
+            .with_frame(frame)
+            .process()
             .grayscale()
             .canny()
-            .append_frame()
             .reduce_abs()
-            .vibrating();
+            .vibration()
+            .statistic();
 
-        let chain_result = precessing_result.get_result();
-        if chain_result.is_err() {
-            println!("{}", chain_result.err().unwrap());
-            continue;
-        }
-
-        let cvl_mat = chain_result.unwrap();
-        window.show_frame(&cvl_mat);
+        let cvl_mat = match processing_result.get_result() {
+            Ok(mat) => mat,
+            Err(err) => {
+                println!("processing error: {:#?}", err);
+                continue;
+            }
+        };
+        
+        window.show_frame(cvl_mat);
         match window.wait_event() {
             WindowSignals::KeepProcessing => {}
             WindowSignals::CLoseApplication => break,
