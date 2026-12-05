@@ -42,6 +42,8 @@ pub enum ProcessingError {
     InvalidDownscale,
     #[error("Caught error while resizing Mat: {0}")]
     GenResize(opencv::Error),
+    #[error("Caught error while computing optical flow: {0}")]
+    OpticalFlow(#[from] crate::analysis::AnalysisError),
     #[error("No frame has been processed yet.")]
     NoFrame,
 }

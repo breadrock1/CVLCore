@@ -1,6 +1,9 @@
+use std::hint::black_box;
+
 use criterion::{criterion_group, BenchmarkId, Criterion};
 use cvlcore::core::*;
-use opencv::core::Mat;
+use opencv::core::{Mat, MatTraitConst, Rect};
+use opencv::imgproc::INTER_AREA;
 
 use crate::common::load_resource_frames;
 
@@ -43,7 +46,43 @@ pub fn core_ops_criterion(c: &mut Criterion) {
         group.bench_with_input(compute_median_id, &frame, |b, &frame| {
             b.iter(|| compute_median_test(frame))
         });
+
+        let distribution_id = BenchmarkId::from_parameter(format!("distribution_test_{}", index));
+        group.bench_with_input(distribution_id, &frame, |b, &frame| {
+            b.iter(|| distribution_test(frame))
+        });
+
+        let resize_id = BenchmarkId::from_parameter(format!("resize_test_{}", index));
+        group.bench_with_input(resize_id, &frame, |b, &frame| b.iter(|| resize_test(frame)));
+
+        let roi = Mat::roi(frame, Rect::new(0, 0, frame.cols() / 2, frame.rows() / 2))
+            .expect("failed to create a grayscale ROI");
+        let roi_cvl = CvlMat::new(roi.clone_pointee());
+        let grayscale_roi_id = BenchmarkId::from_parameter(format!("grayscale_roi_test_{}", index));
+        group.bench_with_input(grayscale_roi_id, &roi_cvl, |b, roi| {
+            let mut dst = CvlMat::default();
+            b.iter(|| {
+                gen_grayscale_frame(black_box(roi), black_box(&mut dst))
+                    .expect("failed to generate ROI grayscale frame")
+            });
+        });
     }
+}
+
+pub fn statistic_criterion(c: &mut Criterion) {
+    let history = [
+        Statistic::new(354, 256, 129, 80),
+        Statistic::new(879, 567, 280, 143),
+        Statistic::new(657, 452, 456, 111),
+        Statistic::new(200, 190, 160, 78),
+        Statistic::new(123, 100, 98, 65),
+    ];
+
+    let mut group = c.benchmark_group("core statistics");
+    group.bench_function("compute_statistic_5", |b| {
+        b.iter(|| black_box(compute_statistic(black_box(&history), black_box(10.0))));
+    });
+    group.finish();
 }
 
 pub fn dequeue_criterion(c: &mut Criterion) {
@@ -145,6 +184,29 @@ fn compute_median_test(frame: &Mat) {
     calculate_mat_median(&gray_vcl).expect("failed to compute median frame");
 }
 
+fn distribution_test(frame: &Mat) {
+    let mut gray_vcl = CvlMat::default();
+    let src_cvl = CvlMat::new(frame.clone());
+    gen_grayscale_frame(&src_cvl, &mut gray_vcl).expect("failed to generate grayscale frame");
+
+    let mut dst_vcl = CvlMat::default();
+    gen_distribution_frame(&gray_vcl, &mut dst_vcl, THRESHOLD_VALUE, THRESHOLD_MAXVAL)
+        .expect("failed to generate distribution frame");
+}
+
+fn resize_test(frame: &Mat) {
+    let src_cvl = CvlMat::new(frame.clone());
+    let mut dst_vcl = CvlMat::default();
+    gen_resized_frame(
+        &src_cvl,
+        &mut dst_vcl,
+        frame.rows() / 2,
+        frame.cols() / 2,
+        INTER_AREA,
+    )
+    .expect("failed to resize frame");
+}
+
 fn diff_frame_test(frames: &[CvlMat]) {
     gen_abs_frame(frames).expect("failed to generate canny frame");
 }
@@ -162,4 +224,5 @@ fn compute_vibrating_test(frames: &[CvlMat]) {
         .expect("failed to compute vibration");
 }
 
-criterion_group!(grayscale, core_ops_criterion, dequeue_criterion,);
+criterion_group!(grayscale, core_ops_criterion, dequeue_criterion);
+criterion_group!(statistics, statistic_criterion);

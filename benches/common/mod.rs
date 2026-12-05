@@ -14,8 +14,8 @@ pub fn load_resource_frames() -> Vec<Mat> {
     let flags = 3;
     let mut paths: Vec<_> = Path::new("tests/resources/")
         .read_dir()
-        .expect("failed to read dir")
-        .map(Result::unwrap)
+        .expect("failed to read tests/resources")
+        .map(|entry| entry.expect("failed to read a directory entry"))
         .map(|f| f.path())
         .filter(|p| {
             p.file_name()
@@ -28,6 +28,9 @@ pub fn load_resource_frames() -> Vec<Mat> {
 
     paths
         .into_iter()
-        .map(|p| imread(p.to_str().unwrap(), flags).unwrap())
+        .map(|p| {
+            let path = p.to_str().expect("fixture path is not valid UTF-8");
+            imread(path, flags).expect("failed to read a fixture image")
+        })
         .collect()
 }

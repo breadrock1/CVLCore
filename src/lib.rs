@@ -2,9 +2,12 @@
 
 mod api;
 pub use api::{
-    Canny, Capture, ChainStage, ComputeStatistic, Grayscale, Processed, ReduceABS, Stage, Vibration,
+    Canny, Capture, ChainStage, ComputeStatistic, Downscale, Grayscale, OpticalFlow, Processed,
+    ReduceABS, RoiStage, Stage, Vibration,
 };
 pub use api::{ProcessingSettings, Roi};
+
+pub mod analysis;
 
 pub mod core;
 pub use core::{ColorBounds, CvlMat, Dispersion, ProcessingError, ProcessingResult, Statistic};

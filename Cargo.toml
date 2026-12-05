@@ -6,6 +6,7 @@ edition = "2021"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 [dev-dependencies]
 criterion = "0.8.2"
+rstest = "0.26"
 
 [dependencies]
 anyhow = "1.0.104"
@@ -26,6 +27,18 @@ name = "rtsp_example"
 
 [[example]]
 name = "compute_statistic"
+
+[[example]]
+name = "adaptive_canny"
+
+[[example]]
+name = "optical_flow"
+
+[[example]]
+name = "roi_example"
+
+[[example]]
+name = "downscale_example"
 
 [[test]]
 name = "test_api"

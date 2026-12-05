@@ -60,12 +60,16 @@ mod tests {
     use super::*;
     use crate::core::{CvlMat, Statistic};
     use opencv::core::{Mat, MatTraitConst, Scalar, CV_8UC1, CV_8UC3};
+    use rstest::rstest;
 
     fn mat_cvl(rows: i32, cols: i32, typ: i32) -> CvlMat {
-        CvlMat::new(Mat::new_rows_cols_with_default(rows, cols, typ, Scalar::all(0.0)).unwrap())
+        CvlMat::new(
+            Mat::new_rows_cols_with_default(rows, cols, typ, Scalar::all(0.0))
+                .expect("failed to create a pool Mat"),
+        )
     }
 
-    #[test]
+    #[rstest]
     fn test_reuse_same_geometry() {
         let mut pool = MatPool::new(4);
         let buffer = mat_cvl(4, 4, CV_8UC1);
@@ -75,7 +79,7 @@ mod tests {
         assert_eq!(reused.frame().data(), ptr);
     }
 
-    #[test]
+    #[rstest]
     fn test_geometry_mismatch_not_reused() {
         let mut pool = MatPool::new(4);
         let buffer = mat_cvl(4, 4, CV_8UC1);
@@ -86,14 +90,14 @@ mod tests {
         assert_eq!(pool.acquire(4, 4, CV_8UC1).frame().data(), ptr);
     }
 
-    #[test]
+    #[rstest]
     fn test_recycle_rejects_foreign_type() {
         let mut pool = MatPool::new(4);
         pool.recycle(mat_cvl(4, 4, CV_8UC3));
         assert_eq!(pool.len(), 0);
     }
 
-    #[test]
+    #[rstest]
     fn test_recycle_clears_statistic() {
         let mut pool = MatPool::new(4);
         let mut buffer = mat_cvl(4, 4, CV_8UC1);
@@ -102,7 +106,7 @@ mod tests {
         assert!(pool.acquire(4, 4, CV_8UC1).statistic().is_none());
     }
 
-    #[test]
+    #[rstest]
     fn test_capacity_bound() {
         let mut pool = MatPool::new(1);
         pool.recycle(mat_cvl(4, 4, CV_8UC1));

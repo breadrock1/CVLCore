@@ -3,6 +3,7 @@ use std::path::Path;
 use opencv::core::Mat;
 use opencv::core::MatTraitConst;
 use opencv::imgcodecs::imread;
+use rstest::{fixture, rstest};
 
 use crate::core::*;
 
@@ -26,8 +27,8 @@ pub(crate) fn load_resource_frames() -> Vec<Mat> {
     let flags = 3;
     let mut paths: Vec<_> = Path::new("tests/resources/")
         .read_dir()
-        .expect("failed to read dir")
-        .map(Result::unwrap)
+        .expect("failed to read tests/resources")
+        .map(|entry| entry.expect("failed to read a directory entry"))
         .map(|f| f.path())
         .filter(|p| {
             p.file_name()
@@ -40,7 +41,10 @@ pub(crate) fn load_resource_frames() -> Vec<Mat> {
 
     paths
         .into_iter()
-        .map(|p| imread(p.to_str().unwrap(), flags).unwrap())
+        .map(|p| {
+            let path = p.to_str().expect("fixture path is not valid UTF-8");
+            imread(path, flags).expect("failed to read a fixture image")
+        })
         .collect()
 }
 
@@ -68,10 +72,27 @@ pub(crate) fn load_and_preprocess_frames() -> Vec<CvlMat> {
         .collect::<Vec<CvlMat>>()
 }
 
-#[test]
-pub fn test_grayscale() {
-    let frames = load_resource_frames();
-    let mat = frames.first().expect("there are no frame matrix");
+#[fixture]
+fn frames() -> Vec<Mat> {
+    load_resource_frames()
+}
+
+#[fixture]
+fn preprocessed_frames() -> Vec<CvlMat> {
+    load_and_preprocess_frames()
+}
+
+fn gray_mat(rows: i32, cols: i32, value: f64) -> CvlMat {
+    use opencv::core::{Mat, Scalar, CV_8UC1};
+    CvlMat::new(
+        Mat::new_rows_cols_with_default(rows, cols, CV_8UC1, Scalar::all(value))
+            .expect("failed to create a gray Mat"),
+    )
+}
+
+#[rstest]
+fn test_grayscale(frames: Vec<Mat>) {
+    let mat = frames.first().expect("there are no frame matrices");
     let src_cvl = CvlMat::new(mat.clone());
 
     let mut gray_clv = CvlMat::default();
@@ -81,10 +102,9 @@ pub fn test_grayscale() {
     assert_eq!(gray_clv.frame().dims(), 2);
 }
 
-#[test]
-fn test_threshold() {
-    let frames = load_resource_frames();
-    let mat = frames.first().expect("there are no frame matrix");
+#[rstest]
+fn test_threshold(frames: Vec<Mat>) {
+    let mat = frames.first().expect("there are no frame matrices");
     let src_cvl = CvlMat::new(mat.clone());
 
     let mut gray_clv = CvlMat::default();
@@ -103,10 +123,9 @@ fn test_threshold() {
     assert_eq!(thresh_cvl.frame().dims(), 2);
 }
 
-#[test]
-fn test_canny() {
-    let frames = load_resource_frames();
-    let mat = frames.first().expect("there are no frame matrix");
+#[rstest]
+fn test_canny(frames: Vec<Mat>) {
+    let mat = frames.first().expect("there are no frame matrices");
     let src_cvl = CvlMat::new(mat.clone());
 
     let mut gray_clv = CvlMat::default();
@@ -127,10 +146,9 @@ fn test_canny() {
     assert_eq!(canny_cvl.frame().dims(), 2);
 }
 
-#[test]
-fn test_canny_by_sigma() {
-    let frames = load_resource_frames();
-    let mat = frames.first().expect("there are no frame matrix");
+#[rstest]
+fn test_canny_by_sigma(frames: Vec<Mat>) {
+    let mat = frames.first().expect("there are no frame matrices");
     let src_cvl = CvlMat::new(mat.clone());
 
     let mut gray_clv = CvlMat::default();
@@ -150,10 +168,9 @@ fn test_canny_by_sigma() {
     assert_eq!(canny_cvl.frame().dims(), 2);
 }
 
-#[test]
-fn test_distribution() {
-    let frames = load_resource_frames();
-    let mat = frames.first().expect("there are no frame matrix");
+#[rstest]
+fn test_distribution(frames: Vec<Mat>) {
+    let mat = frames.first().expect("there are no frame matrices");
     let src_cvl = CvlMat::new(mat.clone());
 
     let mut gray_clv = CvlMat::default();
@@ -167,10 +184,9 @@ fn test_distribution() {
     assert_eq!(distr_cvl.frame().dims(), 2);
 }
 
-#[test]
-fn test_compute_median() {
-    let frames = load_resource_frames();
-    let mat = frames.first().expect("there are no frame matrix");
+#[rstest]
+fn test_compute_median(frames: Vec<Mat>) {
+    let mat = frames.first().expect("there are no frame matrices");
     let src_cvl = CvlMat::new(mat.clone());
 
     let mut gray_clv = CvlMat::default();
@@ -180,59 +196,55 @@ fn test_compute_median() {
     assert!((median - 194.86283854166666).abs() < 1e-4);
 }
 
-#[test]
-fn test_diff_frame() {
-    let frames = load_and_preprocess_frames();
-
-    let abs_frame = gen_abs_frame(&frames).unwrap();
+#[rstest]
+fn test_diff_frame(preprocessed_frames: Vec<CvlMat>) {
+    let abs_frame = gen_abs_frame(&preprocessed_frames).expect("failed to generate abs frame");
     assert_eq!(abs_frame.frame().channels(), 1);
     assert_eq!(abs_frame.frame().dims(), 2);
 }
 
-#[test]
-fn test_diff_frame_reduce() {
-    let frames = load_and_preprocess_frames();
-
-    let abs_frame = gen_abs_frame_reduce(&frames).unwrap();
+#[rstest]
+fn test_diff_frame_reduce(preprocessed_frames: Vec<CvlMat>) {
+    let abs_frame = gen_abs_frame_reduce(&preprocessed_frames).expect("failed to reduce abs frame");
     assert_eq!(abs_frame.frame().channels(), 1);
     assert_eq!(abs_frame.frame().dims(), 2);
 }
 
-#[test]
-fn test_diff_frame_accuracy() {
-    let frames = load_and_preprocess_frames();
+#[rstest]
+fn test_diff_frame_accuracy(preprocessed_frames: Vec<CvlMat>) {
+    let abs_frame = gen_abs_frame(&preprocessed_frames).expect("failed to generate abs frame");
+    let abs_frame_reduce =
+        gen_abs_frame_reduce(&preprocessed_frames).expect("failed to reduce abs frame");
 
-    let abs_frame = gen_abs_frame(&frames).unwrap();
-    let abs_frame_reduce = gen_abs_frame_reduce(&frames).unwrap();
-
-    let abs_mean = calculate_mat_median(&abs_frame).unwrap();
-    let abs_mean_reduce = calculate_mat_median(&abs_frame_reduce).unwrap();
+    let abs_mean = calculate_mat_median(&abs_frame).expect("failed to compute abs median");
+    let abs_mean_reduce =
+        calculate_mat_median(&abs_frame_reduce).expect("failed to compute reduced median");
 
     println!("ABS: {}\nABS (Reduce): {}\n", abs_mean, abs_mean_reduce);
     assert_ne!(abs_mean, abs_mean_reduce);
 }
 
-#[test]
-fn test_compute_vibrating() {
-    let frames = load_and_preprocess_frames();
-
+#[rstest]
+fn test_compute_vibrating(preprocessed_frames: Vec<CvlMat>) {
     let mut result = CvlMat::default();
     let color_bounds = ColorBounds::default();
-    let abs_frame = gen_abs_frame_reduce(&frames).expect("failed to gen abs");
-    compute_vibration(&abs_frame, &mut result, 8, 2, &color_bounds).unwrap();
+    let abs_frame =
+        gen_abs_frame_reduce(&preprocessed_frames).expect("failed to generate abs frame");
+    compute_vibration(&abs_frame, &mut result, 8, 2, &color_bounds)
+        .expect("failed to compute vibration");
     assert_eq!(result.frame().channels(), 4);
     assert_eq!(result.frame().dims(), 2);
 }
 
-#[test]
+#[rstest]
 fn test_chain_statistic() {
-    let stat_1 = Statistic::new(354, 256, 129, 80);
-    let stat_2 = Statistic::new(879, 567, 280, 143);
-    let stat_3 = Statistic::new(657, 452, 456, 111);
-    let stat_4 = Statistic::new(200, 190, 160, 78);
-    let stat_5 = Statistic::new(123, 100, 98, 65);
-
-    let stat_list = [stat_1, stat_2, stat_3, stat_4, stat_5];
+    let stat_list = [
+        Statistic::new(354, 256, 129, 80),
+        Statistic::new(879, 567, 280, 143),
+        Statistic::new(657, 452, 456, 111),
+        Statistic::new(200, 190, 160, 78),
+        Statistic::new(123, 100, 98, 65),
+    ];
     let dispersion = compute_statistic(&stat_list, 10.0);
     assert!((dispersion.ch1 - 63.66013).abs() < 1e-3);
     assert!((dispersion.ch2 - 38.416664).abs() < 1e-3);
@@ -240,12 +252,7 @@ fn test_chain_statistic() {
     assert!((dispersion.ch4 - 6.3033325).abs() < 1e-3);
 }
 
-fn gray_mat(rows: i32, cols: i32, value: f64) -> CvlMat {
-    use opencv::core::{Mat, Scalar, CV_8UC1};
-    CvlMat::new(Mat::new_rows_cols_with_default(rows, cols, CV_8UC1, Scalar::all(value)).unwrap())
-}
-
-#[test]
+#[rstest]
 fn test_abs_frame_empty() {
     assert!(matches!(
         gen_abs_frame(&[]),
@@ -253,15 +260,15 @@ fn test_abs_frame_empty() {
     ));
 }
 
-#[test]
+#[rstest]
 fn test_abs_frame_single_returns_clone() {
     let frame = gray_mat(4, 4, 3.0);
-    let result = gen_abs_frame(std::slice::from_ref(&frame)).unwrap();
+    let result = gen_abs_frame(std::slice::from_ref(&frame)).expect("failed to clone single frame");
     assert_eq!(result.rows(), 4);
     assert_eq!(result.columns(), 4);
 }
 
-#[test]
+#[rstest]
 fn test_abs_frame_reduce_empty() {
     assert!(matches!(
         gen_abs_frame_reduce(&[]),
@@ -269,45 +276,44 @@ fn test_abs_frame_reduce_empty() {
     ));
 }
 
-#[test]
-fn test_abs_frame_reduce_mismatched_sizes_is_error() {
+#[rstest]
+#[case(false)]
+#[case(true)]
+fn test_abs_frame_mismatched_sizes_is_error(#[case] reduce: bool) {
     let frames = [gray_mat(4, 4, 0.0), gray_mat(5, 5, 0.0)];
-    assert!(matches!(
-        gen_abs_frame_reduce(&frames),
-        Err(ProcessingError::GenDifferences(_))
-    ));
+    let result = if reduce {
+        gen_abs_frame_reduce(&frames)
+    } else {
+        gen_abs_frame(&frames)
+    };
+
+    assert!(matches!(result, Err(ProcessingError::GenDifferences(_))));
 }
 
-#[test]
-fn test_abs_frame_mismatched_sizes_is_error() {
-    let frames = [gray_mat(4, 4, 0.0), gray_mat(5, 5, 0.0)];
-    assert!(matches!(
-        gen_abs_frame(&frames),
-        Err(ProcessingError::GenDifferences(_))
-    ));
-}
-
-#[test]
+#[rstest]
 fn test_median_uniform() {
     assert_eq!(calculate_mat_median(&gray_mat(4, 4, 7.0)), Some(7.0));
 }
 
-#[test]
+#[rstest]
 fn test_median_empty_is_none() {
     assert_eq!(calculate_mat_median(&CvlMat::default()), None);
 }
 
-#[test]
-fn test_threshold_below_and_above() {
+#[rstest]
+#[case(10.0, 0)]
+#[case(150.0, 16)]
+fn test_threshold_below_and_above(#[case] value: f64, #[case] expected_count: i32) {
     let mut dst = CvlMat::default();
-    gen_threshold_frame(&gray_mat(4, 4, 10.0), &mut dst, 100.0, 255.0).unwrap();
-    assert_eq!(opencv::core::count_non_zero(dst.frame()).unwrap(), 0);
-
-    gen_threshold_frame(&gray_mat(4, 4, 150.0), &mut dst, 100.0, 255.0).unwrap();
-    assert_eq!(opencv::core::count_non_zero(dst.frame()).unwrap(), 16);
+    gen_threshold_frame(&gray_mat(4, 4, value), &mut dst, 100.0, 255.0)
+        .expect("failed to generate threshold");
+    assert_eq!(
+        opencv::core::count_non_zero(dst.frame()).expect("failed to count non-zero pixels"),
+        expected_count
+    );
 }
 
-#[test]
+#[rstest]
 fn test_color_bounds() {
     let bounds = ColorBounds::new(1, 2, 3, 4);
     assert_eq!(
@@ -320,30 +326,35 @@ fn test_color_bounds() {
     assert_eq!((default.get(1), default.get(4)), (8, 11));
 }
 
-#[test]
+#[rstest]
 fn test_cvlmat_accessors() {
     let mat = gray_mat(3, 4, 7.0);
     assert_eq!(
         (mat.rows(), mat.columns(), mat.channels(), mat.dims()),
         (3, 4, 1, 2)
     );
-    assert_eq!(mat.to_f64_vec().unwrap(), vec![7.0; 12]);
+    assert_eq!(
+        mat.to_f64_vec().expect("failed to convert Mat to f64 vec"),
+        vec![7.0; 12]
+    );
     let mut target = gray_mat(2, 2, 1.0);
     target.set_frame(mat.frame().clone());
     assert_eq!(target.rows(), 3);
     target.set_statistic(Statistic::new(1, 2, 3, 4));
-    assert_eq!(target.statistic().unwrap().ch4, 4);
+    assert_eq!(target.statistic().expect("statistic is missing").ch4, 4);
 }
 
-#[test]
+#[rstest]
 fn test_cvlmat_scalar_vec() {
     use opencv::core::{Mat, Scalar, CV_64FC4};
-    let mat =
-        CvlMat::new(Mat::new_rows_cols_with_default(2, 3, CV_64FC4, Scalar::all(0.0)).unwrap());
+    let mat = CvlMat::new(
+        Mat::new_rows_cols_with_default(2, 3, CV_64FC4, Scalar::all(0.0))
+            .expect("failed to create a CV_64FC4 Mat"),
+    );
     assert_eq!(mat.to_scalar_vec().len(), 2 * 3 * 4);
 }
 
-#[test]
+#[rstest]
 fn test_vibration_zero_frame() {
     let mut dst = CvlMat::default();
     compute_vibration(
@@ -353,25 +364,28 @@ fn test_vibration_zero_frame() {
         2,
         &ColorBounds::default(),
     )
-    .unwrap();
+    .expect("failed to compute zero-frame vibration");
     assert_eq!((dst.channels(), dst.dims()), (4, 2));
-    let stat = dst.statistic().unwrap();
+    let stat = dst.statistic().expect("vibration statistic is missing");
     assert_eq!((stat.ch1, stat.ch2, stat.ch3, stat.ch4), (0, 0, 0, 0));
 }
 
-#[test]
-fn test_vibration_fixture_is_non_zero() {
-    let frames = load_and_preprocess_frames();
-    let abs_frame = gen_abs_frame_reduce(&frames).unwrap();
+#[rstest]
+fn test_vibration_fixture_is_non_zero(preprocessed_frames: Vec<CvlMat>) {
+    let abs_frame =
+        gen_abs_frame_reduce(&preprocessed_frames).expect("failed to generate abs frame");
     let mut dst = CvlMat::default();
-    compute_vibration(&abs_frame, &mut dst, 8, 2, &ColorBounds::default()).unwrap();
-    let stat = dst.statistic().unwrap();
+    compute_vibration(&abs_frame, &mut dst, 8, 2, &ColorBounds::default())
+        .expect("failed to compute vibration");
+    let stat = dst.statistic().expect("vibration statistic is missing");
     assert!(stat.ch1 + stat.ch2 + stat.ch3 + stat.ch4 > 0);
 }
 
-#[test]
-fn test_compute_statistic_empty_is_zero() {
-    let dispersion = compute_statistic(&[], 10.0);
+#[rstest]
+#[case(vec![])]
+#[case(vec![Statistic::new(5, 6, 7, 8)])]
+fn test_compute_statistic_short_history_is_zero(#[case] stats: Vec<Statistic>) {
+    let dispersion = compute_statistic(&stats, 10.0);
     assert_eq!(
         (
             dispersion.ch1,
@@ -383,63 +397,57 @@ fn test_compute_statistic_empty_is_zero() {
     );
 }
 
-#[test]
-fn test_compute_statistic_single_is_zero() {
-    let stat = Statistic::new(5, 6, 7, 8);
-    let dispersion = compute_statistic(&[stat], 10.0);
-    assert_eq!(
-        (
-            dispersion.ch1,
-            dispersion.ch2,
-            dispersion.ch3,
-            dispersion.ch4
-        ),
-        (0.0, 0.0, 0.0, 0.0)
-    );
-}
-
-#[test]
+#[rstest]
 fn test_compute_statistic_normalization_scales() {
-    let s1 = Statistic::new(100, 200, 300, 400);
-    let s2 = Statistic::new(110, 230, 280, 460);
-    let stats = [s1, s2];
+    let stats = [
+        Statistic::new(100, 200, 300, 400),
+        Statistic::new(110, 230, 280, 460),
+    ];
     let half = compute_statistic(&stats, 20.0);
     let full = compute_statistic(&stats, 10.0);
     assert!((full.ch1 - 2.0 * half.ch1).abs() < 1e-4);
 }
 
-#[test]
+#[rstest]
 fn test_cvlmat_to_f64_vec_empty_is_error() {
     assert!(CvlMat::default().to_f64_vec().is_err());
 }
 
-#[test]
+#[rstest]
 fn test_cvlmat_try_clone() {
     let mut source = gray_mat(2, 2, 5.0);
     source.set_statistic(Statistic::new(1, 2, 3, 4));
-    let cloned = source.try_clone().unwrap();
+    let cloned = source.try_clone().expect("failed to clone CvlMat");
     assert_eq!((cloned.rows(), cloned.columns()), (2, 2));
-    assert_eq!(cloned.statistic().unwrap().ch3, 3);
+    assert_eq!(
+        cloned.statistic().expect("cloned statistic is missing").ch3,
+        3
+    );
 }
 
-#[test]
+#[rstest]
 fn test_cvlmat_try_new_with_data_copies() {
     let mat = {
         let bytes = vec![1u8, 2, 3, 4];
-        CvlMat::try_new_with_data(2, 2, opencv::core::CV_8UC1, &bytes).unwrap()
+        CvlMat::try_new_with_data(2, 2, opencv::core::CV_8UC1, &bytes)
+            .expect("failed to create Mat from bytes")
     };
-    assert_eq!(mat.to_f64_vec().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(
+        mat.to_f64_vec().expect("failed to convert Mat to f64 vec"),
+        vec![1.0, 2.0, 3.0, 4.0]
+    );
 }
 
-#[test]
+#[rstest]
 fn test_cvlmat_try_new_with_data_wrong_len_is_error() {
     let bytes = vec![1u8, 2, 3];
     assert!(CvlMat::try_new_with_data(2, 2, opencv::core::CV_8UC1, &bytes).is_err());
 }
 
-#[test]
+#[rstest]
 fn test_dispersion_try_from() {
-    let dispersion = Dispersion::try_from(vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+    let dispersion = Dispersion::try_from(vec![1.0, 2.0, 3.0, 4.0])
+        .expect("failed to build Dispersion from four channels");
     assert_eq!((dispersion.ch1, dispersion.ch4), (1.0, 4.0));
     assert!(matches!(
         Dispersion::try_from(vec![1.0, 2.0, 3.0]),
@@ -447,16 +455,17 @@ fn test_dispersion_try_from() {
     ));
 }
 
-#[test]
+#[rstest]
 fn test_resize_frame() {
     let src = gray_mat(4, 4, 100.0);
     let mut dst = CvlMat::default();
-    gen_resized_frame(&src, &mut dst, 2, 2, opencv::imgproc::INTER_AREA).unwrap();
+    gen_resized_frame(&src, &mut dst, 2, 2, opencv::imgproc::INTER_AREA)
+        .expect("failed to resize frame");
     assert_eq!((dst.rows(), dst.columns()), (2, 2));
     assert_eq!(calculate_mat_median(&dst), Some(100.0));
 }
 
-#[test]
+#[rstest]
 fn test_vibration_clears_reused_buffer() {
     let active = CvlMat::new(
         opencv::core::Mat::new_rows_cols_with_default(
@@ -465,11 +474,12 @@ fn test_vibration_clears_reused_buffer() {
             opencv::core::CV_8UC1,
             opencv::core::Scalar::all(255.0),
         )
-        .unwrap(),
+        .expect("failed to create an active Mat"),
     );
     let mut dst = CvlMat::default();
-    compute_vibration(&active, &mut dst, 1, 1, &ColorBounds::new(1, 1, 1, 1)).unwrap();
-    assert!(dst.statistic().unwrap().ch4 > 0);
+    compute_vibration(&active, &mut dst, 1, 1, &ColorBounds::new(1, 1, 1, 1))
+        .expect("failed to compute vibration on active frame");
+    assert!(dst.statistic().expect("active statistic is missing").ch4 > 0);
 
     compute_vibration(
         &gray_mat(5, 5, 0.0),
@@ -478,9 +488,9 @@ fn test_vibration_clears_reused_buffer() {
         1,
         &ColorBounds::default(),
     )
-    .unwrap();
-    let sums = opencv::core::sum_elems(dst.frame()).unwrap();
+    .expect("failed to compute vibration on zero frame");
+    let sums = opencv::core::sum_elems(dst.frame()).expect("failed to sum vibration frame");
     assert!(sums.0.iter().all(|value| *value == 0.0));
-    let stat = dst.statistic().unwrap();
+    let stat = dst.statistic().expect("vibration statistic is missing");
     assert_eq!((stat.ch1, stat.ch2, stat.ch3, stat.ch4), (0, 0, 0, 0));
 }

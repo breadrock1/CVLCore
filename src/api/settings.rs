@@ -1,3 +1,4 @@
+use crate::analysis::MotionSettings;
 use crate::core::ColorBounds;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +47,7 @@ pub struct ProcessingSettings {
     pub color_bounds: ColorBounds,
     pub roi: Option<Roi>,
     pub downscale: Option<f64>,
+    pub motion: MotionSettings,
 }
 
 impl Default for ProcessingSettings {
@@ -62,6 +64,7 @@ impl Default for ProcessingSettings {
             color_bounds: Default::default(),
             roi: None,
             downscale: None,
+            motion: MotionSettings::default(),
         }
     }
 }

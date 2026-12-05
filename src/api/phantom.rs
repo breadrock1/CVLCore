@@ -3,7 +3,8 @@ use std::marker::PhantomData;
 use opencv::core::{Mat, MatTrait, MatTraitConst, Point, Rect, Vector, CV_64FC4, CV_8UC1};
 use opencv::imgproc::{INTER_AREA, INTER_NEAREST};
 
-use crate::api::ProcessingSettings;
+use crate::analysis::{Motion, MotionAnalyzer, MotionSettings};
+use crate::api::{ProcessingSettings, Roi};
 use crate::core::*;
 use crate::core::{
     compute_vibration_with_points, gen_abs_frame_reduce_with_pool, gen_grayscale_frame_mat, MatPool,
@@ -20,6 +21,9 @@ struct ProcessingState {
     points: Vector<Point>,
     frame_size: (i32, i32),
     has_frame: bool,
+    motion_analyzer: Option<MotionAnalyzer>,
+    motion_settings: MotionSettings,
+    motion: Option<Motion>,
 }
 
 impl Default for ProcessingState {
@@ -38,6 +42,9 @@ impl Default for ProcessingState {
             points: Vector::new(),
             frame_size: (0, 0),
             has_frame: false,
+            motion_analyzer: None,
+            motion_settings: MotionSettings::default(),
+            motion: None,
         }
     }
 }
@@ -60,6 +67,8 @@ impl ProcessingState {
         self.error = None;
         self.frame_size = (0, 0);
         self.has_frame = false;
+        self.motion_analyzer = None;
+        self.motion = None;
     }
 
     fn validate_roi(&mut self) {
@@ -235,6 +244,113 @@ impl ProcessingState {
         }
     }
 
+    fn grayscale(&mut self) {
+        if self.error.is_some() {
+            return;
+        }
+
+        if let Some(roi) = self.settings.roi {
+            let rect = Rect::new(roi.x, roi.y, roi.width, roi.height);
+            let mut dst = self.pool.acquire(roi.height, roi.width, CV_8UC1);
+
+            let result = match Mat::roi(self.current.frame(), rect) {
+                Ok(roi_view) => gen_grayscale_frame_mat(&roi_view, &mut dst),
+                Err(err) => Err(ProcessingError::RoiOperation(err)),
+            };
+
+            match result {
+                Ok(()) => {
+                    let old = std::mem::replace(&mut self.current, dst);
+                    self.pool.recycle(old);
+                }
+                Err(err) => {
+                    self.pool.recycle(dst);
+                    self.error = Some(err);
+                }
+            }
+        } else {
+            let rows = self.current.rows();
+            let cols = self.current.columns();
+            self.apply_into(rows, cols, CV_8UC1, gen_grayscale_frame);
+        }
+    }
+
+    fn canny(&mut self) {
+        if self.error.is_some() {
+            return;
+        }
+
+        let rows = self.current.rows();
+        let cols = self.current.columns();
+        let (ksize, sigma, is_l2) = (
+            self.settings.canny_ksize,
+            self.settings.canny_sigma,
+            self.settings.canny_is_l2,
+        );
+
+        self.apply_into(rows, cols, CV_8UC1, |src, dst| {
+            gen_canny_frame_by_sigma(src, dst, ksize, sigma, is_l2)
+        });
+
+        if self.error.is_none() {
+            let dimensions_changed = self.frames.last().is_some_and(|last| {
+                last.rows() != self.current.rows()
+                    || last.columns() != self.current.columns()
+                    || last.channels() != self.current.channels()
+                    || last.typ() != self.current.typ()
+            });
+            if dimensions_changed {
+                self.reset_history();
+            }
+
+            let frame = std::mem::take(&mut self.current);
+            self.frames.push(frame);
+
+            let window = self.window();
+            if self.frames.len() > window {
+                let evicted = self.frames.remove(0);
+                self.pool.recycle(evicted);
+            }
+        }
+    }
+
+    fn optical_flow(&mut self) {
+        if self.error.is_some() {
+            return;
+        }
+
+        if self.motion_analyzer.is_none() || self.motion_settings != self.settings.motion {
+            match MotionAnalyzer::new(self.settings.motion) {
+                Ok(analyzer) => {
+                    self.motion_analyzer = Some(analyzer);
+                    self.motion_settings = self.settings.motion;
+                    self.motion = None;
+                }
+                Err(err) => {
+                    self.error = Some(ProcessingError::OpticalFlow(err));
+                    return;
+                }
+            }
+        }
+
+        let Some(analyzer) = self.motion_analyzer.as_mut() else {
+            self.error = Some(ProcessingError::OpticalFlow(
+                crate::analysis::AnalysisError::UnsupportedInput(
+                    "motion analyzer is not initialized",
+                ),
+            ));
+            return;
+        };
+
+        match analyzer.update(&self.current) {
+            Ok(motion) => self.motion = motion,
+            Err(err) => {
+                self.motion = None;
+                self.error = Some(ProcessingError::OpticalFlow(err));
+            }
+        }
+    }
+
     fn reduce(&mut self, recursive_only: bool) {
         if self.error.is_some() {
             return;
@@ -300,7 +416,10 @@ pub struct Stage<'a, S> {
 }
 
 pub struct Capture;
+pub struct RoiStage;
 pub struct Grayscale;
+pub struct Downscale;
+pub struct OpticalFlow;
 pub struct Canny;
 pub struct ReduceABS;
 pub struct Vibration;
@@ -345,6 +464,7 @@ impl ChainStage<Capture> {
         self.state.has_frame = true;
         self.state.error = None;
         self.state.dispersion = None;
+        self.state.motion = None;
         self
     }
 
@@ -367,6 +487,11 @@ impl ChainStage<Capture> {
     pub fn dispersion(&self) -> Option<&Dispersion> {
         self.state.dispersion.as_ref()
     }
+
+    /// Optical-flow result of the current frame, if `optical_flow()` was called.
+    pub fn motion(&self) -> Option<&Motion> {
+        self.state.motion.as_ref()
+    }
 }
 
 impl<'a, S> Stage<'a, S> {
@@ -388,38 +513,34 @@ impl<'a, S> Stage<'a, S> {
     pub fn dispersion(&self) -> Option<&Dispersion> {
         self.state.dispersion.as_ref()
     }
+
+    /// Optical-flow result of the current frame, if `optical_flow()` was called.
+    pub fn motion(&self) -> Option<&Motion> {
+        self.state.motion.as_ref()
+    }
 }
 
 impl<'a> Stage<'a, Grayscale> {
-    pub fn grayscale(self) -> Stage<'a, Canny> {
+    /// Crops the current frame to `roi` before grayscale conversion.
+    pub fn roi(self, roi: Roi) -> Stage<'a, RoiStage> {
         if self.state.error.is_none() {
-            if let Some(roi) = self.state.settings.roi {
-                let rect = Rect::new(roi.x, roi.y, roi.width, roi.height);
-                let mut dst = self.state.pool.acquire(roi.height, roi.width, CV_8UC1);
-
-                let result = match Mat::roi(self.state.current.frame(), rect) {
-                    Ok(roi_view) => gen_grayscale_frame_mat(&roi_view, &mut dst),
-                    Err(err) => Err(ProcessingError::RoiOperation(err)),
-                };
-
-                match result {
-                    Ok(()) => {
-                        let old = std::mem::replace(&mut self.state.current, dst);
-                        self.state.pool.recycle(old);
-                    }
-                    Err(err) => {
-                        self.state.pool.recycle(dst);
-                        self.state.error = Some(err);
-                    }
-                }
-            } else {
-                let rows = self.state.current.rows();
-                let cols = self.state.current.columns();
-                self.state
-                    .apply_into(rows, cols, CV_8UC1, gen_grayscale_frame);
+            self.state.settings.roi = Some(roi);
+            if !roi.is_valid_for(self.state.frame_size.0, self.state.frame_size.1) {
+                self.state.error = Some(ProcessingError::InvalidRoi);
             }
         }
+        self.next()
+    }
 
+    pub fn grayscale(self) -> Stage<'a, Canny> {
+        self.state.grayscale();
+        self.next()
+    }
+}
+
+impl<'a> Stage<'a, RoiStage> {
+    pub fn grayscale(self) -> Stage<'a, Canny> {
+        self.state.grayscale();
         self.next()
     }
 }
@@ -427,42 +548,49 @@ impl<'a> Stage<'a, Grayscale> {
 impl<'a> Stage<'a, Canny> {
     pub fn canny(self) -> Stage<'a, ReduceABS> {
         self.state.downscale_if_needed();
+        self.state.canny();
+        self.next()
+    }
 
+    /// Applies downscaling now, before Canny.
+    pub fn downscale(self, factor: f64) -> Stage<'a, Downscale> {
         if self.state.error.is_none() {
-            let rows = self.state.current.rows();
-            let cols = self.state.current.columns();
-            let (ksize, sigma, is_l2) = (
-                self.state.settings.canny_ksize,
-                self.state.settings.canny_sigma,
-                self.state.settings.canny_is_l2,
-            );
-
-            self.state.apply_into(rows, cols, CV_8UC1, |src, dst| {
-                gen_canny_frame_by_sigma(src, dst, ksize, sigma, is_l2)
-            });
-
-            if self.state.error.is_none() {
-                let dimensions_changed = self.state.frames.last().is_some_and(|last| {
-                    last.rows() != self.state.current.rows()
-                        || last.columns() != self.state.current.columns()
-                        || last.channels() != self.state.current.channels()
-                        || last.typ() != self.state.current.typ()
-                });
-                if dimensions_changed {
-                    self.state.reset_history();
-                }
-
-                let frame = std::mem::take(&mut self.state.current);
-                self.state.frames.push(frame);
-
-                let window = self.state.window();
-                if self.state.frames.len() > window {
-                    let evicted = self.state.frames.remove(0);
-                    self.state.pool.recycle(evicted);
-                }
-            }
+            self.state.settings.downscale = Some(factor);
+            self.state.downscale_if_needed();
         }
+        self.next()
+    }
 
+    /// Runs Farneback optical flow on the current grayscale frame.
+    pub fn optical_flow(self) -> Stage<'a, OpticalFlow> {
+        self.state.optical_flow();
+        self.next()
+    }
+}
+
+impl<'a> Stage<'a, Downscale> {
+    pub fn canny(self) -> Stage<'a, ReduceABS> {
+        self.state.canny();
+        self.next()
+    }
+
+    pub fn optical_flow(self) -> Stage<'a, OpticalFlow> {
+        self.state.optical_flow();
+        self.next()
+    }
+}
+
+impl<'a> Stage<'a, OpticalFlow> {
+    pub fn canny(self) -> Stage<'a, ReduceABS> {
+        self.state.canny();
+        self.next()
+    }
+
+    pub fn downscale(self, factor: f64) -> Stage<'a, Downscale> {
+        if self.state.error.is_none() {
+            self.state.settings.downscale = Some(factor);
+            self.state.downscale_if_needed();
+        }
         self.next()
     }
 }

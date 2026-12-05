@@ -1,6 +1,7 @@
 mod phantom;
 pub use phantom::{
-    Canny, Capture, ChainStage, ComputeStatistic, Grayscale, Processed, ReduceABS, Stage, Vibration,
+    Canny, Capture, ChainStage, ComputeStatistic, Downscale, Grayscale, OpticalFlow, Processed,
+    ReduceABS, RoiStage, Stage, Vibration,
 };
 
 mod settings;
