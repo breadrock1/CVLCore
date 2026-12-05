@@ -2,7 +2,7 @@
 
 [![GitHub version](https://img.shields.io/badge/version-v1.1.0-green?labelColor=dark)](https://img.shields.io/badge/version-v1.1.0-green?labelColor=dark)
 [![Minimum rustc 1.87](https://img.shields.io/badge/rustc-1.87+-blue.svg)](https://rust-lang.github.io/rfcs/2495-min-rust-version.html)
-[![Build](https://github.com/breadrock1/CVLCore/actions/workflows/master.yml/badge.svg)](https://github.com/breadrock1/CVLCore/actions/workflows/master.yml)
+[![Build](https://github.com/breadrock1/CVLCore/actions/workflows/ci.yml/badge.svg)](https://github.com/breadrock1/CVLCore/actions/workflows/ci.yml)
 
 CVLCore is a Rust library for continuous analysis of a video stream (file, webcam or
 RTSP). It builds a "vibration image" of changing pixels and computes per-channel
