@@ -23,11 +23,11 @@ mod pool;
 pub(crate) use pool::MatPool;
 
 use opencv::boxed_ref::BoxedRef;
-use opencv::core::{absdiff, cart_to_polar, count_non_zero, find_non_zero, AlgorithmHint};
+use opencv::core::{absdiff, cart_to_polar, count_non_zero, find_non_zero};
 use opencv::core::{Mat, MatTrait, MatTraitConst, MatTraitConstManual, ToInputArray};
 use opencv::core::{Point, Rect, Scalar, Size, Vector};
 use opencv::core::{BORDER_DEFAULT, CV_32F, CV_64FC4, CV_8UC3};
-use opencv::imgproc::{canny, cvt_color, resize, sobel, threshold};
+use opencv::imgproc::{canny, cvt_color_def, resize, sobel, threshold};
 use opencv::imgproc::{COLOR_BGR2GRAY, THRESH_BINARY};
 
 const CHANNELS_COUNT: usize = 4;
@@ -60,15 +60,26 @@ pub(crate) fn gen_grayscale_frame_mat(
     frame: &impl ToInputArray,
     dst: &mut CvlMat,
 ) -> ProcessingResult {
-    let result = cvt_color(
-        frame,
-        dst.frame_mut(),
-        COLOR_BGR2GRAY,
-        1,
-        AlgorithmHint::ALGO_HINT_DEFAULT,
-    );
+    cvt_color_def(frame, dst.frame_mut(), COLOR_BGR2GRAY).map_err(ProcessingError::GenGrayScale)
+}
 
-    result.map_err(ProcessingError::GenGrayScale)
+/// Ensures `mat` has the requested geometry and is zero-filled.
+///
+/// Works with both OpenCV 4 and 5: OpenCV 5's `Mat::fit`/`Mat::setZero` are not
+/// available in the 4.x bindings, while `Mat::create` + `setTo` are.
+pub(crate) fn prepare_output_mat(
+    mat: &mut Mat,
+    rows: i32,
+    cols: i32,
+    typ: i32,
+) -> opencv::Result<()> {
+    if mat.rows() == rows && mat.cols() == cols && mat.typ() == typ {
+        mat.set_to_def(&Scalar::all(0.0))?;
+    } else {
+        *mat = Mat::new_rows_cols_with_default(rows, cols, typ, Scalar::all(0.0))?;
+    }
+
+    Ok(())
 }
 
 pub fn gen_resized_frame(
@@ -520,11 +531,7 @@ pub(crate) fn compute_vibration_with_points(
 
     {
         let result_frame = dst.frame_mut();
-        result_frame
-            .fit(frame_mat.rows(), frame_mat.cols(), CV_64FC4)
-            .map_err(ProcessingError::ComputeVibration)?;
-        result_frame
-            .set_zero()
+        prepare_output_mat(result_frame, frame_mat.rows(), frame_mat.cols(), CV_64FC4)
             .map_err(ProcessingError::ComputeVibration)?;
 
         for non_zero_point in points.iter() {

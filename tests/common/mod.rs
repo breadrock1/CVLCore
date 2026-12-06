@@ -12,7 +12,8 @@ fn file_index(path: &Path) -> u32 {
 
 pub fn load_resource_frames() -> Vec<Mat> {
     let flags = 3;
-    let mut paths: Vec<_> = Path::new("tests/resources/")
+    let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/resources");
+    let mut paths: Vec<_> = resources
         .read_dir()
         .expect("failed to read tests/resources")
         .map(|entry| entry.expect("failed to read a directory entry"))

@@ -9,7 +9,6 @@ criterion = "0.8.2"
 rstest = "0.26"
 
 [dependencies]
-anyhow = "1.0.104"
 opencv = "0.100.1"
 thiserror = "1.0.69"
 

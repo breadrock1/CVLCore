@@ -1,13 +1,14 @@
 use std::marker::PhantomData;
 
-use opencv::core::{Mat, MatTrait, MatTraitConst, Point, Rect, Vector, CV_64FC4, CV_8UC1};
+use opencv::core::{Mat, MatTraitConst, Point, Rect, Vector, CV_64FC4, CV_8UC1};
 use opencv::imgproc::{INTER_AREA, INTER_NEAREST};
 
 use crate::analysis::{Motion, MotionAnalyzer, MotionSettings};
 use crate::api::{ProcessingSettings, Roi};
 use crate::core::*;
 use crate::core::{
-    compute_vibration_with_points, gen_abs_frame_reduce_with_pool, gen_grayscale_frame_mat, MatPool,
+    compute_vibration_with_points, gen_abs_frame_reduce_with_pool, gen_grayscale_frame_mat,
+    prepare_output_mat, MatPool,
 };
 
 struct ProcessingState {
@@ -178,13 +179,7 @@ impl ProcessingState {
         let mut canvas = self.pool.acquire(frame_rows, frame_cols, CV_64FC4);
 
         let result = (|| -> Result<(), ProcessingError> {
-            canvas
-                .frame_mut()
-                .fit(frame_rows, frame_cols, CV_64FC4)
-                .map_err(ProcessingError::RoiOperation)?;
-            canvas
-                .frame_mut()
-                .set_zero()
+            prepare_output_mat(canvas.frame_mut(), frame_rows, frame_cols, CV_64FC4)
                 .map_err(ProcessingError::RoiOperation)?;
 
             {
