@@ -61,13 +61,12 @@ jobs:
       - name: Package release
         run: |
           set -euo pipefail
-          version="$(cat VERSION)"
-          name="cvlcore-linux-$version"
+          name="cvlcore-linux-$GITHUB_REF_NAME"
           mkdir -p "dist/$name"
           cp target/release/libcvlcore.rlib "dist/$name/"
           cp -R target/release/examples "dist/$name/examples"
           cp -R target/doc "dist/$name/doc"
-          cp README.md LICENSE CHANGELOG VERSION "dist/$name/"
+          cp README.md LICENSE "dist/$name/"
           (cd dist && zip -r "$name.zip" "$name")
 
       - name: Publish GitHub release
