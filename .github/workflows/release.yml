@@ -2,8 +2,8 @@ name: Create release
 
 on:
   push:
-    branches:
-      - 'release/**'
+    tags:
+      - 'v*'
 
 concurrency:
   group: release-${{ github.ref }}
@@ -15,6 +15,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  LIBCLANG_PATH: /usr/lib/llvm-18/lib
+  LLVM_CONFIG_PATH: /usr/lib/llvm-18/bin/llvm-config
 
 jobs:
   release:
@@ -25,28 +27,30 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Install system dependencies
-        uses: awalsh128/cache-apt-pkgs-action@v1.6.3
-        with:
-          packages: >-
-            build-essential pkg-config clang libclang-dev llvm-dev cmake libopencv-dev
-          version: 1.0
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang libclang-18-dev llvm-18 libopencv-dev
+
+      - name: Verify libclang
+        run: |
+          set -euo pipefail
+          test -f "$LIBCLANG_PATH/libclang.so"
+          "$LLVM_CONFIG_PATH" --version
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: release
           cache-on-failure: true
-
-      - name: Read project version
-        id: version
-        run: echo "project_version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
 
       - name: Build library and examples
         run: cargo build --release --lib --examples --jobs "$(nproc)"
@@ -69,8 +73,8 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: cvlcore-${{ steps.version.outputs.project_version }}
-          name: cvlcore-${{ steps.version.outputs.project_version }}
+          tag_name: cvlcore-${{ github.ref_name }}
+          name: cvlcore-${{ github.ref_name }}
           body_path: CHANGELOG
-          files: dist/cvlcore-linux-${{ steps.version.outputs.project_version }}.zip
+          files: dist/cvlcore-linux-${{ github.ref_name }}.zip
           fail_on_unmatched_files: true
