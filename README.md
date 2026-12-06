@@ -4,30 +4,13 @@
 [![Minimum rustc 1.87](https://img.shields.io/badge/rustc-1.87+-blue.svg)](https://rust-lang.github.io/rfcs/2495-min-rust-version.html)
 [![Build](https://github.com/breadrock1/CVLCore/actions/workflows/ci.yml/badge.svg)](https://github.com/breadrock1/CVLCore/actions/workflows/ci.yml)
 
-CVLCore is a Rust library for continuous analysis of a video stream (file, webcam or
-RTSP). It builds a "vibration image" of changing pixels and computes per-channel
-statistics and rolling dispersion, which client software uses to detect macro- and
-micro-movement in the scene.
+The CVLCore project is an opportunity for continuous analysis of a video stream with 
+the functionality of calibrating parameters to generate a vibro-image, including 
+calculating statistics of changes in vibrating pixels. Based on this information, 
+the final client software provides the ability to detect macro/micro movement in the 
+shooting area of both the video file and the broadcast.
 
-![Example of performance](resources/test_video_vibro.gif)
-
-## Features
-
-- Vibration pipeline: grayscale -> Canny -> frame-window difference -> neighbourhood
-  filtering -> four-level vibration image -> `Statistic` -> rolling `Dispersion`.
-- Typestate API that owns its state between frames; the chain is created once and
-  reused for the whole stream.
-- Optional ROI, downscale and Farneback optical-flow stages in the fluent pipeline.
-- Adaptive Canny thresholds outside the pipeline: `MedianSigma`, `Otsu`, `Adaptive`
-  (Otsu thresholds gated by an adaptive mask) and `Manual`.
-- Standalone Farneback `MotionAnalyzer` with direction, speed and valid-pixel ratio.
-- Capture from a video file, webcam or RTSP stream.
-- HighGUI helpers (`put_text`, `arrowed_line`) and library-owned `Point`/`Color`
-  types, so drawing overlays does not require importing OpenCV.
-- Internal `Mat` buffer pool and reusable scratch buffers to reduce per-frame
-  allocations; `CvlMat` is not `Clone` (use `try_clone()`).
-- Criterion benchmarks for core operations, statistics, deque, Canny modes,
-  optical flow and cold/steady-state pipeline runs.
+![Example of performance 1](resources/test_video_vibro.gif)
 
 ## Quick start
 
@@ -165,43 +148,66 @@ cargo run --example roi_example -- path/to/video.mp4 [x y width height]
 cargo run --example downscale_example -- path/to/video.mp4 [factor]
 ```
 
-## Project layout
+## Application scenarios
 
-| Path | Responsibility |
-|---|---|
-| `src/api/` | Typestate `ChainStage`, stage markers, `ProcessingSettings` |
-| `src/core/` | Stateless OpenCV operations, `CvlMat`, statistics, buffer pool, deque |
-| `src/analysis/` | Adaptive Canny thresholds and Farneback motion analysis |
-| `src/stream.rs` | `CaptureStream` for files, webcams and RTSP |
-| `src/ui/` | HighGUI window and OpenCV-free drawing types |
-| `examples/` | Interactive demos |
-| `tests/` | Fixture-based integration tests |
-| `benches/` | Criterion benchmark suite |
+### Equipment and structure vibration monitoring
+
+Pumps, fans, compressors, conveyors, bridges and loaded beams. A camera looks at the
+object; rising dispersion means new or stronger oscillation. Suitable for **relative**
+monitoring and early warning, not metrology: pixel amplitude depends on distance,
+optics and resolution. Useful: an ROI on a specific component, baseline comparison and
+alarm hysteresis.
+
+### Security and motion detection
+
+The algorithm needs no background model and works on moving contours. It fits simple
+"motion / no motion" scenarios, perimeters and empty rooms. Limitations: global camera
+motion, abrupt lighting changes and sensor noise all raise dispersion; for complex
+scenes it is better combined with background subtraction or optical flow.
+
+### Industrial control
+
+Conveyor jams, a loose part, machine vibration, product "jitter" on a line. An ROI and a
+dispersion threshold are often enough. The value is a cheap sensor on top of an existing
+camera, with no contact with the equipment.
+
+### Medicine and biometrics (research context)
+
+Chest micro-movements (breathing), tremor, face anti-spoofing by micro-movements. The
+library can be a **component** of such a solution, but it is not a medical device:
+validation, lighting control, synchronization and legal approvals are required. Canny
+alone is not enough for color-based pulse (rPPG); a separate
+photoplethysmographic channel is needed.
+
+### Psychophysiology and "lie detection"
+
+Micro-movements and micro-expressions are a popular topic, but the scientific basis of
+a "contact lie detector" is weak. Treat it only as a research scenario, with ethical
+constraints, informed consent and no accuracy promises. The library provides raw
+metrics, not a judgement about a person.
+
+### Camera and stream quality control
+
+Dispersion near zero means a "frozen" frame or a static scene; spikes mean camera
+shake, refocusing or compression artifacts. Useful for monitoring camera fleets, video
+walls and RTSP streams.
+
+### Biomechanics, sports, HCI
+
+Micro-gestures, tremor, fine motor skills, motion analysis in sports. High FPS, short
+exposure and a stable camera matter here; the algorithm provides a fast "raw" activity
+signal that can be aggregated by zone.
+
+### Additional scenarios
+
+- Art installations and interactive installations based on motion.
+- Monitoring zone occupancy/activity where personal identification is not needed.
+- Checking tripod and camera-mount stability.
+
 
 ## Development directions
 
-These are the directions tracked in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 Items marked as done are available today; the rest are candidates for future work.
-
-### Architecture and API
-
-- Done: typestate `ChainStage`, explicit `roi` / `downscale` / `optical_flow` stages,
-  reusable state and buffer pool.
-- Iterator/async adapter: `for dispersion in chain.process_stream(capture)`.
-- Batch API for offline video processing.
-- Stable public error API and `TryFrom` instead of panics in constructors.
-- Feature flags (`opencv`, `ui`, `ffi`) so the core can be used without HighGUI.
-- Fully hide OpenCV types from the public API (drawing types are already hidden).
-- C/Python/WASM bindings; Python is the most requested analyst workflow.
-
-### Performance
-
-- Done: one ROI, downscale before Canny, reusable buffers, Criterion benchmarks.
-- Multiple ROI/masks and processing only the regions of interest.
-- `rayon` for parallel processing of several streams or zones.
-- Fewer `Mat` clones and allocations per frame.
-- SIMD/GPU (OpenCV CUDA) for high resolutions and many streams.
-- Benchmarks in CI with a per-frame latency budget as a regression gate.
 
 ### Algorithms
 
@@ -219,50 +225,6 @@ Items marked as done are available today; the rest are candidates for future wor
 - Per-channel and per-zone thresholds, configurable profiles.
 - ML classifier on the dispersion time series (anomaly/normal) without storing video.
 - Separate `Statistic`/`Dispersion` for several ROIs.
-
-### Reliability and quality
-
-- No panics on expected errors; fuzz/property tests for empty and malformed frames.
-- CI matrix of OpenCV versions and platforms (Linux/macOS/Windows).
-- Checks for resolution changes, RTSP disconnects and frozen frames.
-- Documented warm-up and window guarantees.
-
-### Product and integration
-
-- CLI: file/RTSP -> dispersion CSV and event clips.
-- Service daemon with Prometheus metrics and health checks.
-- Multi-stream RTSP aggregator with zones and profiles.
-- Calibration tool: tune `neighbours`/`window_size`/`color_bounds` on a recording.
-- Dashboard with a dispersion timeline and event fragments.
-
-### Roadmap
-
-| Horizon | Steps |
-|---|---|
-| **Now** | Finish the `core`/`api` refactoring; keep unit and integration tests green; keep README/AGENTS/DEVELOPMENT in sync; release a minor version with the new API |
-| **Next** | Multiple ROI/masks; EWMA/CUSUM and alarm hysteresis; calibration tool; CI benchmarks and a frame budget; "file -> CSV/clips" example |
-| **Later** | Iterator/async API; Python bindings; multi-stream service with Prometheus; camera-motion compensation; ML anomaly classifier; GPU |
-
-## Limitations and risks
-
-- Global camera motion raises dispersion across the whole scene; stabilization or
-  compensation is required.
-- Auto-exposure, lamp flicker and sensor noise produce false spikes; ROI, downscale
-  and the `neighbours` threshold help.
-- Absolute dispersion values depend on resolution, optics and the scene, so alarm
-  thresholds must be calibrated per installation.
-- Warm-up, resolution changes and settings changes clear history; clients must handle
-  the pause in output.
-- Video of people is sensitive data. Medical, biometric and psychophysiology use
-  requires consent, a legal basis and validation.
-- This is not a medical device or a certified instrument; results are research and
-  decision-support only.
-
-## Documentation
-
-- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — algorithm, application scenarios,
-  limitations and the detailed roadmap.
-- `cargo doc --all-features --no-deps` — API reference.
 
 ## License
 
