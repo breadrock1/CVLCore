@@ -8,7 +8,7 @@ fn main() -> StreamResult<()> {
         .next_back()
         .expect("RTSP address has not been passed!");
 
-    let window_name = "CVLDetector Demo";
+    let window_name = "CVLCore vibration detection (rtsp)";
     let window = MainWindow::new(window_name);
     window.create_window();
 

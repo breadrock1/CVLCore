@@ -4,7 +4,7 @@ use cvlcore::StreamResult;
 use cvlcore::{CaptureStream, StreamSource};
 
 fn main() -> StreamResult<()> {
-    let window_name = "CVLDetector Demo";
+    let window_name = "CVLCore vibration statistic (webcam)";
     let window = MainWindow::new(window_name);
     window.create_window();
 

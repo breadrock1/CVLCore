@@ -1,5 +1,8 @@
 #![cfg(not(doctest))]
 
+#[cfg(test)]
+mod test;
+
 mod deque;
 pub use deque::CvlMatDeque;
 
@@ -631,6 +634,3 @@ pub fn compute_statistic(history_stats: &[Statistic], normalization: f32) -> Dis
         normalized(squared_deviations[3]),
     )
 }
-
-#[cfg(test)]
-mod tests;

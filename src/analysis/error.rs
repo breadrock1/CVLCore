@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+pub type AnalysisResult<T> = Result<T, AnalysisError>;
+
 #[derive(Debug, Error)]
 pub enum AnalysisError {
     #[error("Canny failed: {0}")]

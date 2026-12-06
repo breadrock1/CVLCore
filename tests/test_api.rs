@@ -1,5 +1,6 @@
 mod common;
 use common::load_resource_frames;
+
 use cvlcore::analysis::MotionSettings;
 use cvlcore::{
     ChainStage, ColorBounds, CvlMat, ProcessingError, ProcessingSettings, Roi, Statistic,

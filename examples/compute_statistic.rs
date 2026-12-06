@@ -8,7 +8,7 @@ fn main() -> StreamResult<()> {
         .next_back()
         .expect("Video file path has not been passed!");
 
-    let window_name = "CVLDetector Demo";
+    let window_name = "CVLCore vibration statistic (file)";
     let window = MainWindow::new(window_name);
     window.create_window();
 

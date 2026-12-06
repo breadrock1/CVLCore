@@ -1,18 +1,20 @@
 use cvlcore::analysis::{canny_with_threshold, CannyOptions, CannyThreshold};
 use cvlcore::core::{gen_grayscale_frame, CvlMat};
-use cvlcore::ui::{MainWindow, WindowSignals};
+use cvlcore::ui::{Color, MainWindow, Point, WindowSignals};
 use cvlcore::{CaptureStream, StreamResult, StreamSource};
+
+const USAGE_INFO: &str = "Usage: adaptive_canny <video> [median|otsu|adaptive|manual]";
 
 fn main() -> StreamResult<()> {
     let mut args = std::env::args();
+
     let _ = args.next();
-    let file_path = args
-        .next()
-        .expect("Usage: adaptive_canny <video> [median|otsu|adaptive|manual]");
+    let file_path = args.next().expect(USAGE_INFO);
+
     let mode = args.next().unwrap_or_else(|| "otsu".to_string());
     let options = options_for(&mode);
 
-    let window_name = "CVLCore Adaptive Canny";
+    let window_name = "CVLCore adaptive canny (file)";
     let window = MainWindow::new(window_name);
     window.create_window();
 
@@ -63,12 +65,23 @@ fn processing_stream(
         match canny_with_threshold(&gray, &mut edges, options) {
             Ok(diagnostics) => {
                 if frame_index.is_multiple_of(30) {
-                    println!(
-                        "mode={mode} frame={frame_index} low={:.2} high={:.2} otsu={:?} adaptive_mask={}",
+                    let text = format!(
+                        "mode={} frame={} low={:.2} high={:.2} otsu={:?} adaptive_mask={}",
+                        mode,
+                        frame_index,
                         diagnostics.low,
                         diagnostics.high,
                         diagnostics.otsu_threshold,
-                        diagnostics.adaptive_mask_used
+                        diagnostics.adaptive_mask_used,
+                    );
+
+                    let _ = window.put_text(
+                        &mut edges,
+                        &text,
+                        Point::new(10, 30),
+                        0.6,
+                        Color::GREEN,
+                        2,
                     );
                 }
                 window.show_frame(&edges);

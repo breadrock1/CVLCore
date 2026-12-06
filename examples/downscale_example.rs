@@ -1,21 +1,23 @@
 use std::time::Instant;
 
-use cvlcore::ui::{MainWindow, WindowSignals};
+use cvlcore::ui::{Color, MainWindow, Point, WindowSignals};
 use cvlcore::{
-    CaptureStream, ChainStage, ProcessingError, ProcessingSettings, StreamResult, StreamSource,
+    CaptureStream, ChainStage, CvlMat, ProcessingError, ProcessingSettings, StreamResult,
+    StreamSource,
 };
+
+const USAGE_INFO: &str = "Usage: downscale_example <video> [factor]";
 
 fn main() -> StreamResult<()> {
     let args: Vec<String> = std::env::args().collect();
-    let file_path = args
-        .get(1)
-        .expect("Usage: downscale_example <video> [factor]");
+    let file_path = args.get(1).expect(USAGE_INFO);
+
     let factor = args
         .get(2)
         .and_then(|value| value.parse::<f64>().ok())
         .unwrap_or(0.5);
 
-    let window_name = "CVLCore Downscale";
+    let window_name = "CVLCore downscale";
     let window = MainWindow::new(window_name);
     window.create_window();
 
@@ -42,7 +44,7 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow, settings: Pr
 
     while let Ok(frame) = vcap.read_frame() {
         let started = Instant::now();
-        let processing = chain
+        let mut processing = chain
             .with_frame(frame)
             .process()
             .grayscale()
@@ -52,16 +54,27 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow, settings: Pr
             .statistic();
         let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
 
+        let mut edges = CvlMat::default();
         match processing.get_result() {
             Ok(mat) => {
                 total_time += elapsed_ms;
                 measured_frames += 1;
                 if frame_index.is_multiple_of(30) {
                     let average = total_time / measured_frames as f64;
-                    println!(
+                    let text = format!(
                         "frame={frame_index} avg={average:.2}ms out={}x{}",
                         mat.columns(),
                         mat.rows()
+                    );
+
+                    edges.set_frame(mat.frame().clone());
+                    let _ = window.put_text(
+                        &mut edges,
+                        &text,
+                        Point::new(10, 30),
+                        0.6,
+                        Color::GREEN,
+                        2,
                     );
                 }
                 window.show_frame(mat);

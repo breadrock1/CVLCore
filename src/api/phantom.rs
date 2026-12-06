@@ -108,13 +108,15 @@ impl ProcessingState {
         let target_cols = ((cols as f64 * scale).round() as i32).max(1);
         let mut dst = self.pool.acquire(target_rows, target_cols, CV_8UC1);
 
-        match gen_resized_frame(
+        let resized_frame_result = gen_resized_frame(
             &self.current,
             &mut dst,
             target_rows,
             target_cols,
             INTER_AREA,
-        ) {
+        );
+
+        match resized_frame_result {
             Ok(()) => {
                 let old = std::mem::replace(&mut self.current, dst);
                 self.pool.recycle(old);
@@ -552,7 +554,6 @@ impl<'a> Stage<'a, Canny> {
         self.next()
     }
 
-    /// Applies downscaling now, before Canny.
     pub fn downscale(self, factor: f64) -> Stage<'a, Downscale> {
         if self.state.error.is_none() {
             self.state.settings.downscale = Some(factor);
@@ -561,7 +562,6 @@ impl<'a> Stage<'a, Canny> {
         self.next()
     }
 
-    /// Runs Farneback optical flow on the current grayscale frame.
     pub fn optical_flow(self) -> Stage<'a, OpticalFlow> {
         self.state.optical_flow();
         self.next()

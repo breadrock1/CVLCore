@@ -35,17 +35,3 @@ impl Color {
     pub const WHITE: Color = Color::bgr(255.0, 255.0, 255.0);
     pub const BLACK: Color = Color::bgr(0.0, 0.0, 0.0);
 }
-
-/// Error returned by UI drawing helpers. The OpenCV error type is not exposed.
-#[derive(Debug, thiserror::Error)]
-#[error("UI drawing failed: {0}")]
-pub struct UiError(String);
-
-impl UiError {
-    pub(crate) fn from_opencv(error: opencv::Error) -> Self {
-        UiError(error.to_string())
-    }
-}
-
-/// Result type used by [`MainWindow`](super::MainWindow) drawing helpers.
-pub type UiResult<T> = Result<T, UiError>;

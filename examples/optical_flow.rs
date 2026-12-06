@@ -17,6 +17,7 @@ fn main() -> StreamResult<()> {
 
     let mut motion =
         MotionAnalyzer::new(MotionSettings::default()).expect("failed to create MotionAnalyzer");
+
     processing_stream(&mut vcap, &window, &mut motion);
 
     window.close_window();
