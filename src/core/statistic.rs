@@ -26,13 +26,14 @@ impl Dispersion {
     }
 }
 
-impl From<Vec<f32>> for Dispersion {
-    fn from(value: Vec<f32>) -> Self {
-        Dispersion {
-            ch1: *value.first().unwrap(),
-            ch2: *value.get(1).unwrap(),
-            ch3: *value.get(2).unwrap(),
-            ch4: *value.get(3).unwrap(),
+impl TryFrom<Vec<f32>> for Dispersion {
+    type Error = super::error::ProcessingError;
+
+    fn try_from(value: Vec<f32>) -> Result<Self, Self::Error> {
+        if value.len() != 4 {
+            return Err(Self::Error::InvalidDispersion);
         }
+
+        Ok(Dispersion::new(value[0], value[1], value[2], value[3]))
     }
 }

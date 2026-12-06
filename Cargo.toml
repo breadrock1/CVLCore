@@ -1,17 +1,19 @@
 [package]
 name = "cvlcore"
-version = "0.1.0"
+version = "0.2.3"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+[dev-dependencies]
+criterion = "0.8.2"
+rstest = "0.26"
 
 [dependencies]
-ndarray = "^0.15"
-opencv = "^0.85"
-thiserror = "^1.0"
+opencv = "0.100.1"
+thiserror = "1.0.69"
 
 [build-dependencies]
-cbindgen = "^0.24"
+cbindgen = "0.24.5"
 
 [[example]]
 name = "file_example"
@@ -25,18 +27,22 @@ name = "rtsp_example"
 [[example]]
 name = "compute_statistic"
 
-[[test]]
-name = "test_lib"
-path = "test/test_lib.rs"
+[[example]]
+name = "adaptive_canny"
+
+[[example]]
+name = "optical_flow"
+
+[[example]]
+name = "roi_example"
+
+[[example]]
+name = "downscale_example"
 
 [[test]]
 name = "test_api"
-path = "test/test_api.rs"
-
-[[test]]
-name = "test_deque"
-path = "test/test_deque.rs"
+path = "tests/test_api.rs"
 
 [[bench]]
-name = "main_benchmarks"
-path = "test/benchmarks.rs"
+name = "lib_benchmark"
+harness = false

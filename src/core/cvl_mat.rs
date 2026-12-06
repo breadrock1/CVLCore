@@ -1,9 +1,10 @@
-use crate::core::statistic::Statistic;
-use opencv::core::{Mat, Scalar, Vector};
-use opencv::core::{MatTrait, MatTraitConst, MatTraitConstManual};
+use opencv::core::{Mat, Scalar};
+use opencv::core::{MatTraitConst, MatTraitConstManual, MatTraitManual};
 use std::ops::Deref;
 
-#[derive(Default, Clone)]
+use crate::core::Statistic;
+
+#[derive(Default)]
 pub struct CvlMat {
     frame: Mat,
     statistic: Option<Statistic>,
@@ -49,6 +50,21 @@ impl CvlMat {
         self.statistic = Some(statistic);
     }
 
+    pub fn clear_statistic(&mut self) {
+        self.statistic = None;
+    }
+
+    pub fn take_statistic(&mut self) -> Option<Statistic> {
+        self.statistic.take()
+    }
+
+    pub fn try_clone(&self) -> opencv::Result<Self> {
+        Ok(CvlMat {
+            frame: self.frame.try_clone()?,
+            statistic: self.statistic.clone(),
+        })
+    }
+
     pub fn frame(&self) -> &Mat {
         &self.frame
     }
@@ -57,21 +73,18 @@ impl CvlMat {
         &mut self.frame
     }
 
+    pub fn set_frame(&mut self, frame: Mat) {
+        self.frame = frame;
+    }
+
     pub fn to_slice(&self) -> opencv::Result<&[u8]> {
         let frame = self.frame();
         frame.data_bytes()
     }
 
     pub fn to_f64_vec(&self) -> opencv::Result<Vec<f64>> {
-        let frame = self.frame();
-        let data = frame
-            .data_bytes()
-            .unwrap()
-            .iter()
-            .map(|f| f64::from(*f))
-            .collect::<Vec<f64>>();
-
-        Ok(data)
+        let data = self.frame.data_bytes()?;
+        Ok(data.iter().map(|f| f64::from(*f)).collect())
     }
 
     pub fn to_scalar_vec(&self) -> Vec<f64> {
@@ -88,14 +101,19 @@ impl CvlMat {
         new_vec
     }
 
-    pub fn new_with_data(rows: i32, cols: i32, typ: i32, bytes: &[u8]) -> Self {
-        let mat = unsafe {
-            let sizes = Vector::from_slice(&[rows, cols]);
-            let mut m = Mat::new_nd_vec(&sizes, typ).unwrap();
-            m.set_data(bytes.as_ptr().cast_mut());
-            m
-        };
-        CvlMat::from(mat)
+    pub fn try_new_with_data(rows: i32, cols: i32, typ: i32, bytes: &[u8]) -> opencv::Result<Self> {
+        let mut frame = Mat::new_rows_cols_with_default(rows, cols, typ, Scalar::all(0.0))?;
+        let expected_len = frame.data_bytes()?.len();
+
+        if bytes.len() != expected_len {
+            return Err(opencv::Error::new(
+                opencv::core::StsBadArg,
+                format!("Expected {expected_len} bytes for Mat, got {}", bytes.len()),
+            ));
+        }
+
+        frame.data_bytes_mut()?.copy_from_slice(bytes);
+        Ok(CvlMat::new(frame))
     }
 }
 

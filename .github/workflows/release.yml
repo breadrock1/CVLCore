@@ -2,79 +2,79 @@ name: Create release
 
 on:
   push:
-    branches:
-      - 'release/**'
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  LIBCLANG_PATH: /usr/lib/llvm-18/lib
+  LLVM_CONFIG_PATH: /usr/lib/llvm-18/bin/llvm-config
 
 jobs:
-  create-release:
-    runs-on: ubuntu-20.04
-    permissions: write-all
-    
-    outputs:
-      version_output: ${{ steps.version.outputs.project_version }}
-      upload_url_output: ${{ steps.release.outputs.upload_url }}
-    
+  release:
+    name: Build Linux release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
     steps:
-      - name: Checkout branch
-        id: checkout
-        uses: actions/checkout@v3
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Project version
-        id: version
-        run: echo "project_version=$(cat VERSION)" >> $GITHUB_OUTPUT
+      - name: Install system dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang libclang-18-dev llvm-18 libopencv-dev
 
-      - name: Create release
-        id: release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify libclang
+        run: |
+          set -euo pipefail
+          test -f "$LIBCLANG_PATH/libclang.so"
+          "$LLVM_CONFIG_PATH" --version
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          draft: false
-          prerelease: false
+          components: rustfmt, clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+          cache-on-failure: true
+
+      - name: Build library and examples
+        run: cargo build --release --lib --examples --jobs "$(nproc)"
+
+      - name: Build documentation
+        run: cargo doc --release --no-deps --jobs "$(nproc)"
+
+      - name: Package release
+        run: |
+          set -euo pipefail
+          version="$(cat VERSION)"
+          name="cvlcore-linux-$version"
+          mkdir -p "dist/$name"
+          cp target/release/libcvlcore.rlib "dist/$name/"
+          cp -R target/release/examples "dist/$name/examples"
+          cp -R target/doc "dist/$name/doc"
+          cp README.md LICENSE CHANGELOG VERSION "dist/$name/"
+          (cd dist && zip -r "$name.zip" "$name")
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cvlcore-${{ github.ref_name }}
+          name: cvlcore-${{ github.ref_name }}
           body_path: CHANGELOG
-          tag_name: cvlcore-${{ steps.version.outputs.project_version }}
-          release_name: cvlcore-${{ steps.version.outputs.project_version }}
-
-  build-linux:
-    name: Build Linux version
-    runs-on: ubuntu-20.04
-    needs: create-release
-    permissions:
-      contents: write
-
-    steps:
-    - name: Checkout branch
-      uses: actions/checkout@v3
-
-    - name: Install prerequisites
-      run: |
-        sudo apt update
-        sudo apt install -y build-essential curl \
-          cmake clang libclang-dev llvm llvm-dev \
-          qt5-default libopencv-dev \
-          python3-dev python3-numpy python3-opencv
-
-    - uses: actions/checkout@v3
-    - name: Build project
-      run: cargo build --verbose --jobs $(nproc)
-
-    - name: Build docs
-      run: cargo doc --lib --verbose --jobs $(nproc)
-
-    - name: Create archive
-      id: archive
-      uses: vimtor/action-zip@5f1c4aa587ea41db1110df6a99981dbe19cee310
-      with:
-        files: release
-        dest: cvlcore-linux-${{ needs.create-release.outputs.version_output }}.zip
-        recursive: true
-
-    - name: Upload linux artifact
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ needs.create-release.outputs.upload_url_output }}
-        asset_name: cvlcore-linux-${{ needs.create-release.outputs.version_output }}.zip
-        asset_path: ./cvlcore-linux-${{ needs.create-release.outputs.version_output }}.zip
-        asset_content_type: application/zip
+          files: dist/cvlcore-linux-${{ github.ref_name }}.zip
+          fail_on_unmatched_files: true

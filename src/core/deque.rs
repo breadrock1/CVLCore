@@ -39,6 +39,10 @@ impl<T> CvlMatDeque<T> {
     pub fn push(&mut self, value: T) {
         let curr_len = self.length();
         let curr_max = self.max_size();
+        if curr_max == 0 {
+            return;
+        }
+
         match curr_len >= curr_max {
             false => self.inner.push_back(value),
             true => {
