@@ -44,7 +44,7 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow, settings: Pr
 
     while let Ok(frame) = vcap.read_frame() {
         let started = Instant::now();
-        let mut processing = chain
+        let processing = chain
             .with_frame(frame)
             .process()
             .grayscale()
