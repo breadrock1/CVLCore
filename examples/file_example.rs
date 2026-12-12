@@ -23,13 +23,7 @@ fn main() -> StreamResult<()> {
 fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) -> StreamResult<()> {
     let mut chain_stage = ChainStage::default();
 
-    let mut frame_count = 0;
     while let Ok(frame) = vcap.read_frame() {
-        frame_count += 1;
-        if frame_count > 101 {
-            break;
-        }
-
         let processing_result = chain_stage
             .with_frame(frame)
             .process()
@@ -37,8 +31,7 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) -> StreamRes
             .canny()
             .reduce_abs()
             .vibration()
-            // .statistic()
-            ;
+            .statistic();
 
         let cvl_mat = match processing_result.get_result() {
             Ok(mat) => mat,
@@ -48,9 +41,7 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) -> StreamRes
             }
         };
 
-        // window.show_frame(cvl_mat)?;
-        let file_path = format!("result/frame_{frame_count}.jpeg");
-        opencv::imgcodecs::imwrite(file_path, cvl_mat.frame(), &opencv::core::Vector::new());
+        window.show_frame(cvl_mat)?;
         match window.wait_event()? {
             WindowSignals::KeepProcessing => {}
             WindowSignals::CLoseApplication => break,

@@ -12,9 +12,6 @@ rstest = "0.26"
 opencv = "0.100.1"
 thiserror = "1.0.69"
 
-[build-dependencies]
-cbindgen = "0.24.5"
-
 [[example]]
 name = "file_example"
 
