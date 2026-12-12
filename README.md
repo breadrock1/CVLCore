@@ -1,7 +1,7 @@
 # CVLCore
 
 [![GitHub version](https://img.shields.io/badge/version-v1.1.0-green?labelColor=dark)](https://img.shields.io/badge/version-v1.1.0-green?labelColor=dark)
-[![Minimum rustc 1.87](https://img.shields.io/badge/rustc-1.87+-blue.svg)](https://rust-lang.github.io/rfcs/2495-min-rust-version.html)
+[![Minimum rustc 1.97](https://img.shields.io/badge/rustc-1.97+-blue.svg)](https://rust-lang.github.io/rfcs/2495-min-rust-version.html)
 [![Build](https://github.com/breadrock1/CVLCore/actions/workflows/ci.yml/badge.svg)](https://github.com/breadrock1/CVLCore/actions/workflows/ci.yml)
 
 The CVLCore project is an opportunity for continuous analysis of a video stream with 
@@ -14,6 +14,85 @@ shooting area of both the video file and the broadcast.
 |----------------------------------------------------------|
 | ![Cars highway (original)](resources/cars-highway.gif)   |
 | ![People camera (original)](resources/people-camera.gif) |
+
+
+## Application scenarios
+
+### Equipment and structure vibration monitoring
+
+Pumps, fans, compressors, conveyors, bridges and loaded beams. A camera looks at the
+object; rising dispersion means new or stronger oscillation. Suitable for **relative**
+monitoring and early warning, not metrology: pixel amplitude depends on distance,
+optics and resolution. Useful: an ROI on a specific component, baseline comparison and
+alarm hysteresis.
+
+### Security and motion detection
+
+The algorithm needs no background model and works on moving contours. It fits simple
+"motion / no motion" scenarios, perimeters and empty rooms. Limitations: global camera
+motion, abrupt lighting changes and sensor noise all raise dispersion; for complex
+scenes it is better combined with background subtraction or optical flow.
+
+### Industrial control
+
+Conveyor jams, a loose part, machine vibration, product "jitter" on a line. An ROI and a
+dispersion threshold are often enough. The value is a cheap sensor on top of an existing
+camera, with no contact with the equipment.
+
+### Medicine and biometrics (research context)
+
+Chest micro-movements (breathing), tremor, face anti-spoofing by micro-movements. The
+library can be a **component** of such a solution, but it is not a medical device:
+validation, lighting control, synchronization and legal approvals are required. Canny
+alone is not enough for color-based pulse (rPPG); a separate
+photoplethysmographic channel is needed.
+
+### Psychophysiology and "lie detection"
+
+Micro-movements and micro-expressions are a popular topic, but the scientific basis of
+a "contact lie detector" is weak. Treat it only as a research scenario, with ethical
+constraints, informed consent and no accuracy promises. The library provides raw
+metrics, not a judgement about a person.
+
+### Camera and stream quality control
+
+Dispersion near zero means a "frozen" frame or a static scene; spikes mean camera
+shake, refocusing or compression artifacts. Useful for monitoring camera fleets, video
+walls and RTSP streams.
+
+### Biomechanics, sports, HCI
+
+Micro-gestures, tremor, fine motor skills, motion analysis in sports. High FPS, short
+exposure and a stable camera matter here; the algorithm provides a fast "raw" activity
+signal that can be aggregated by zone.
+
+### Additional scenarios
+
+- Art installations and interactive installations based on motion.
+- Monitoring zone occupancy/activity where personal identification is not needed.
+- Checking tripod and camera-mount stability.
+
+
+## Development directions
+
+Items marked as done are available today; the rest are candidates for future work.
+
+### Algorithms
+
+- Done: Otsu/adaptive Canny modes and Farneback optical flow.
+- Background subtraction (MOG2/KNN) as an alternative motion detector.
+- Global camera-motion compensation (stabilization) before differencing.
+- Phase-based motion magnification for visualizing micro-oscillations.
+- Temporal filters (band-pass) for isolating vibration frequencies.
+- Sub-pixel accuracy and "pixel -> millimetre" calibration for applied tasks.
+
+### Detection and statistics
+
+- EWMA/CUSUM/z-score on top of dispersion for robust alarms.
+- Hysteresis and event confirmation time to remove chatter.
+- Per-channel and per-zone thresholds, configurable profiles.
+- ML classifier on the dispersion time series (anomaly/normal) without storing video.
+- Separate `Statistic`/`Dispersion` for several ROIs.
 
 ## Quick start
 
@@ -150,84 +229,6 @@ cargo run --example optical_flow -- path/to/video.mp4
 cargo run --example roi_example -- path/to/video.mp4 [x y width height]
 cargo run --example downscale_example -- path/to/video.mp4 [factor]
 ```
-
-## Application scenarios
-
-### Equipment and structure vibration monitoring
-
-Pumps, fans, compressors, conveyors, bridges and loaded beams. A camera looks at the
-object; rising dispersion means new or stronger oscillation. Suitable for **relative**
-monitoring and early warning, not metrology: pixel amplitude depends on distance,
-optics and resolution. Useful: an ROI on a specific component, baseline comparison and
-alarm hysteresis.
-
-### Security and motion detection
-
-The algorithm needs no background model and works on moving contours. It fits simple
-"motion / no motion" scenarios, perimeters and empty rooms. Limitations: global camera
-motion, abrupt lighting changes and sensor noise all raise dispersion; for complex
-scenes it is better combined with background subtraction or optical flow.
-
-### Industrial control
-
-Conveyor jams, a loose part, machine vibration, product "jitter" on a line. An ROI and a
-dispersion threshold are often enough. The value is a cheap sensor on top of an existing
-camera, with no contact with the equipment.
-
-### Medicine and biometrics (research context)
-
-Chest micro-movements (breathing), tremor, face anti-spoofing by micro-movements. The
-library can be a **component** of such a solution, but it is not a medical device:
-validation, lighting control, synchronization and legal approvals are required. Canny
-alone is not enough for color-based pulse (rPPG); a separate
-photoplethysmographic channel is needed.
-
-### Psychophysiology and "lie detection"
-
-Micro-movements and micro-expressions are a popular topic, but the scientific basis of
-a "contact lie detector" is weak. Treat it only as a research scenario, with ethical
-constraints, informed consent and no accuracy promises. The library provides raw
-metrics, not a judgement about a person.
-
-### Camera and stream quality control
-
-Dispersion near zero means a "frozen" frame or a static scene; spikes mean camera
-shake, refocusing or compression artifacts. Useful for monitoring camera fleets, video
-walls and RTSP streams.
-
-### Biomechanics, sports, HCI
-
-Micro-gestures, tremor, fine motor skills, motion analysis in sports. High FPS, short
-exposure and a stable camera matter here; the algorithm provides a fast "raw" activity
-signal that can be aggregated by zone.
-
-### Additional scenarios
-
-- Art installations and interactive installations based on motion.
-- Monitoring zone occupancy/activity where personal identification is not needed.
-- Checking tripod and camera-mount stability.
-
-
-## Development directions
-
-Items marked as done are available today; the rest are candidates for future work.
-
-### Algorithms
-
-- Done: Otsu/adaptive Canny modes and Farneback optical flow.
-- Background subtraction (MOG2/KNN) as an alternative motion detector.
-- Global camera-motion compensation (stabilization) before differencing.
-- Phase-based motion magnification for visualizing micro-oscillations.
-- Temporal filters (band-pass) for isolating vibration frequencies.
-- Sub-pixel accuracy and "pixel -> millimetre" calibration for applied tasks.
-
-### Detection and statistics
-
-- EWMA/CUSUM/z-score on top of dispersion for robust alarms.
-- Hysteresis and event confirmation time to remove chatter.
-- Per-channel and per-zone thresholds, configurable profiles.
-- ML classifier on the dispersion time series (anomaly/normal) without storing video.
-- Separate `Statistic`/`Dispersion` for several ROIs.
 
 ## License
 
