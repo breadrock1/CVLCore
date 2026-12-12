@@ -12,4 +12,6 @@ pub enum StreamError {
     UnsupportedSource,
     #[error("Caught error while reading next frame of stream.")]
     NextFrameError,
+    #[error("UI error: {0}")]
+    UIError(String),
 }

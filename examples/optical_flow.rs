@@ -10,7 +10,7 @@ fn main() -> StreamResult<()> {
 
     let window_name = "CVLCore Optical Flow";
     let window = MainWindow::new(window_name);
-    window.create_window();
+    window.create_window()?;
 
     let mut vcap = CaptureStream::default();
     vcap.open_stream(file_path.as_str(), StreamSource::VideoFile)?;
@@ -18,13 +18,17 @@ fn main() -> StreamResult<()> {
     let mut motion =
         MotionAnalyzer::new(MotionSettings::default()).expect("failed to create MotionAnalyzer");
 
-    processing_stream(&mut vcap, &window, &mut motion);
+    processing_stream(&mut vcap, &window, &mut motion)?;
 
-    window.close_window();
+    window.close_window()?;
     Ok(())
 }
 
-fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow, motion: &mut MotionAnalyzer) {
+fn processing_stream(
+    vcap: &mut CaptureStream,
+    window: &MainWindow,
+    motion: &mut MotionAnalyzer,
+) -> StreamResult<()> {
     let mut frame_index = 0usize;
 
     while let Ok(mut frame) = vcap.read_frame() {
@@ -64,14 +68,16 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow, motion: &mut
 
         let _ = window.put_text(&mut frame, &text, Point::new(10, 30), 0.6, Color::GREEN, 2);
 
-        window.show_frame(&frame);
+        window.show_frame(&frame)?;
         frame_index += 1;
 
-        match window.wait_event() {
+        match window.wait_event()? {
             WindowSignals::KeepProcessing => {}
             WindowSignals::CLoseApplication => break,
         }
     }
+
+    Ok(())
 }
 
 fn draw_arrow(window: &MainWindow, frame: &mut CvlMat, motion: &Motion) {

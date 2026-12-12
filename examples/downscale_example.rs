@@ -19,7 +19,7 @@ fn main() -> StreamResult<()> {
 
     let window_name = "CVLCore downscale";
     let window = MainWindow::new(window_name);
-    window.create_window();
+    window.create_window()?;
 
     let mut vcap = CaptureStream::default();
     vcap.open_stream(file_path.as_str(), StreamSource::VideoFile)?;
@@ -29,13 +29,17 @@ fn main() -> StreamResult<()> {
         ..Default::default()
     };
     println!("downscale factor: {factor}");
-    processing_stream(&mut vcap, &window, settings);
+    processing_stream(&mut vcap, &window, settings)?;
 
-    window.close_window();
+    window.close_window()?;
     Ok(())
 }
 
-fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow, settings: ProcessingSettings) {
+fn processing_stream(
+    vcap: &mut CaptureStream,
+    window: &MainWindow,
+    settings: ProcessingSettings,
+) -> StreamResult<()> {
     let mut chain = ChainStage::default();
     chain.with_settings(settings);
     let mut frame_index = 0usize;
@@ -77,7 +81,7 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow, settings: Pr
                         2,
                     );
                 }
-                window.show_frame(mat);
+                window.show_frame(mat)?;
             }
             Err(ProcessingError::NotEnoughFrames) => {}
             Err(err) => println!("processing error: {err:?}"),
@@ -85,7 +89,7 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow, settings: Pr
 
         frame_index += 1;
 
-        match window.wait_event() {
+        match window.wait_event()? {
             WindowSignals::KeepProcessing => {}
             WindowSignals::CLoseApplication => break,
         }
@@ -98,4 +102,6 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow, settings: Pr
             measured_frames
         );
     }
+
+    Ok(())
 }

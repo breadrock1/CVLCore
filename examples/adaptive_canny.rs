@@ -16,13 +16,13 @@ fn main() -> StreamResult<()> {
 
     let window_name = "CVLCore adaptive canny (file)";
     let window = MainWindow::new(window_name);
-    window.create_window();
+    window.create_window()?;
 
     let mut vcap = CaptureStream::default();
     vcap.open_stream(file_path.as_str(), StreamSource::VideoFile)?;
-    processing_stream(&mut vcap, &window, &mode, &options);
+    processing_stream(&mut vcap, &window, &mode, &options)?;
 
-    window.close_window();
+    window.close_window()?;
     Ok(())
 }
 
@@ -51,7 +51,7 @@ fn processing_stream(
     window: &MainWindow,
     mode: &str,
     options: &CannyOptions,
-) {
+) -> StreamResult<()> {
     let mut frame_index = 0usize;
 
     while let Ok(frame) = vcap.read_frame() {
@@ -84,16 +84,18 @@ fn processing_stream(
                         2,
                     );
                 }
-                window.show_frame(&edges);
+                window.show_frame(&edges)?;
             }
             Err(err) => println!("canny error: {err:?}"),
         }
 
         frame_index += 1;
 
-        match window.wait_event() {
+        match window.wait_event()? {
             WindowSignals::KeepProcessing => {}
             WindowSignals::CLoseApplication => break,
         }
     }
+
+    Ok(())
 }

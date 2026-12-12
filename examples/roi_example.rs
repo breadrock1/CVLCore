@@ -12,7 +12,7 @@ fn main() -> StreamResult<()> {
 
     let window_name = "CVLCore ROI";
     let window = MainWindow::new(window_name);
-    window.create_window();
+    window.create_window()?;
 
     let mut vcap = CaptureStream::default();
     vcap.open_stream(file_path.as_str(), StreamSource::VideoFile)?;
@@ -31,15 +31,15 @@ fn main() -> StreamResult<()> {
     let mut chain = ChainStage::default();
     chain.with_settings(settings);
 
-    let mut keep_processing = process_frame(&mut chain, first_frame, &window);
+    let mut keep_processing = process_frame(&mut chain, first_frame, &window)?;
     while keep_processing {
         match vcap.read_frame() {
-            Ok(frame) => keep_processing = process_frame(&mut chain, frame, &window),
+            Ok(frame) => keep_processing = process_frame(&mut chain, frame, &window)?,
             Err(_) => break,
         }
     }
 
-    window.close_window();
+    window.close_window()?;
     Ok(())
 }
 
@@ -58,7 +58,11 @@ fn parse_roi(args: &[String], rows: i32, cols: i32) -> Roi {
     }
 }
 
-fn process_frame(chain: &mut ChainStage<Capture>, frame: CvlMat, window: &MainWindow) -> bool {
+fn process_frame(
+    chain: &mut ChainStage<Capture>,
+    frame: CvlMat,
+    window: &MainWindow,
+) -> StreamResult<bool> {
     let processing = chain
         .with_frame(frame)
         .process()
@@ -73,10 +77,13 @@ fn process_frame(chain: &mut ChainStage<Capture>, frame: CvlMat, window: &MainWi
     }
 
     match processing.get_result() {
-        Ok(mat) => window.show_frame(mat),
+        Ok(mat) => window.show_frame(mat)?,
         Err(ProcessingError::NotEnoughFrames) => {}
         Err(err) => println!("processing error: {err:?}"),
     }
 
-    matches!(window.wait_event(), WindowSignals::KeepProcessing)
+    Ok(matches!(
+        window.wait_event()?,
+        WindowSignals::KeepProcessing
+    ))
 }

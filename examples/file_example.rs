@@ -10,20 +10,26 @@ fn main() -> StreamResult<()> {
 
     let window_name = "CVLCore vibrating detection (file)";
     let window = MainWindow::new(window_name);
-    window.create_window();
+    window.create_window()?;
 
     let mut vcap = CaptureStream::default();
     vcap.open_stream(file_path_arg.as_str(), StreamSource::VideoFile)?;
-    processing_stream(&mut vcap, &window);
+    processing_stream(&mut vcap, &window)?;
 
-    window.close_window();
+    window.close_window()?;
     Ok(())
 }
 
-fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) {
+fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) -> StreamResult<()> {
     let mut chain_stage = ChainStage::default();
 
+    let mut frame_count = 0;
     while let Ok(frame) = vcap.read_frame() {
+        frame_count += 1;
+        if frame_count > 101 {
+            break;
+        }
+
         let processing_result = chain_stage
             .with_frame(frame)
             .process()
@@ -31,7 +37,8 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) {
             .canny()
             .reduce_abs()
             .vibration()
-            .statistic();
+            // .statistic()
+            ;
 
         let cvl_mat = match processing_result.get_result() {
             Ok(mat) => mat,
@@ -41,10 +48,14 @@ fn processing_stream(vcap: &mut CaptureStream, window: &MainWindow) {
             }
         };
 
-        window.show_frame(cvl_mat);
-        match window.wait_event() {
+        // window.show_frame(cvl_mat)?;
+        let file_path = format!("result/frame_{frame_count}.jpeg");
+        opencv::imgcodecs::imwrite(file_path, cvl_mat.frame(), &opencv::core::Vector::new());
+        match window.wait_event()? {
             WindowSignals::KeepProcessing => {}
             WindowSignals::CLoseApplication => break,
         }
     }
+
+    Ok(())
 }
