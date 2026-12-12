@@ -10,7 +10,10 @@ calculating statistics of changes in vibrating pixels. Based on this information
 the final client software provides the ability to detect macro/micro movement in the 
 shooting area of both the video file and the broadcast.
 
-![Example of performance 1](resources/test_video_vibro.gif)
+| Original/Vibration video example                         |
+|----------------------------------------------------------|
+| ![Cars highway (original)](resources/cars-highway.gif)   |
+| ![People camera (original)](resources/people-camera.gif) |
 
 ## Quick start
 
